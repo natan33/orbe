@@ -241,3 +241,20 @@ func isReadOnly(info os.FileInfo) bool {
 	// vale o bit de escrita do dono.
 	return info.Mode().Perm()&0o200 == 0
 }
+
+// ChangedOnDisk diz se o arquivo mudou/foi substituído/apareceu desde a
+// abertura ou última gravação (comparação por identidade, tamanho e mtime).
+func (d *Document) ChangedOnDisk() bool {
+	if d.Path == "" {
+		return false
+	}
+	info, err := os.Stat(d.Path)
+	if err != nil {
+		return d.exists // sumiu depois de existir
+	}
+	if !d.exists {
+		return true // apareceu
+	}
+	return !os.SameFile(d.info, info) || info.Size() != d.info.Size() ||
+		!info.ModTime().Equal(d.info.ModTime())
+}

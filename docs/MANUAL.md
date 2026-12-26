@@ -1,0 +1,145 @@
+# Manual do Orbe
+
+> **Experimental:** o Orbe ainda não foi validado num Windows real.
+> Não use como único editor de arquivo importante sem cópia de segurança.
+
+Editor de texto para terminal, fácil como o nano no Linux, com abas,
+explorer, tema Dracula e atalhos familiares do VS Code. Não precisa de
+Go instalado para usar o executável pronto, nem de administrador.
+
+## Instalar no Windows (sem admin)
+
+No PowerShell:
+
+```powershell
+irm https://raw.githubusercontent.com/natan33/orbe/main/install.ps1 | iex
+```
+
+O instalador baixa `orbe-windows-amd64.exe` (ou `arm64`) da release mais
+recente de `natan33/orbe`, confere o SHA-256 publicado ao lado do arquivo
+e instala em `%LOCALAPPDATA%\Programs\Orbe`, adicionando essa pasta ao
+PATH do usuário. Abra um terminal novo e rode:
+
+```powershell
+orbe arquivo.py
+orbe a.py b.md:42
+orbe --version
+```
+
+Se o SmartScreen avisar "editor desconhecido", é porque o executável
+ainda não tem assinatura digital. Confira o SHA-256 antes de continuar.
+
+Sem release publicada, compile (precisa de Go):
+
+```powershell
+go test ./...
+go build -o dist\orbe.exe .\cmd\orbe
+```
+
+No Linux o binário também roda (`go build -o orbe ./cmd/orbe`), mas ainda
+não há instalador Linux pronto.
+
+## Atalhos principais
+
+| Ação | Atalho |
+|---|---|
+| Abrir arquivo (fuzzy, respeita `.gitignore`) | Ctrl+P (`>` vira paleta) |
+| Paleta de comandos | F1 |
+| Buscar texto nos arquivos do projeto | paleta: "Buscar nos arquivos" |
+| Explorer mostrar/ocultar | Ctrl+B |
+| Salvar / salvar tudo | Ctrl+S / Ctrl+K S |
+| Nova aba / fechar aba | Ctrl+N / Ctrl+W |
+| Aba anterior/seguinte, ir para aba | Ctrl+PgUp/PgDn, Alt+1..9 |
+| Lista de abas / reabrir fechada | Ctrl+K T / Ctrl+K R |
+| Desfazer / refazer | Ctrl+Z / Ctrl+Y |
+| Copiar / recortar / colar | Ctrl+C / Ctrl+X / Ctrl+V |
+| Selecionar tudo | Ctrl+A |
+| Multicursor: próxima ocorrência da palavra/seleção | Ctrl+D (Esc limpa) |
+| Buscar / substituir no arquivo | Ctrl+F / Ctrl+H (`buscar=>novo`) |
+| Ir para linha | Ctrl+G |
+| Comentar linha | Ctrl+/ |
+| Duplicar linha / mover linha | Shift+Alt+↓ / Alt+↑↓ |
+| Terminal (suspende o Orbe, abre o shell) | Ctrl+` |
+| Sair | Ctrl+Q |
+
+Mouse: clique posiciona, arraste seleciona, roda rola, clique na aba
+troca, `×`/botão do meio fecha.
+
+## Configuração e atalhos remapeáveis
+
+Configuração **do usuário** em JSON
+(`%LOCALAPPDATA%\Orbe\config.json` no Windows;
+`~/.config/Orbe/config.json` no Linux). Configuração dentro do projeto
+nunca é lida: pasta aberta é sempre restrita (Workspace Trust por omissão).
+
+```json
+{
+  "tabWidth": 4,
+  "explorer": true,
+  "osc52": false,
+  "keybindings": {
+    "file.save": "ctrl+shift+s",
+    "view.explorer": "ctrl+e"
+  },
+  "trustedFolders": ["C:\\projetos\\meu-app"]
+}
+```
+
+- `keybindings`: ID do comando → atalho `ctrl+tecla`, `ctrl+shift+tecla`
+  ou `alt+tecla`. Atalho inválido ou já usado por outro comando é
+  ignorado. IDs aparecem na paleta (F1) e em `internal/command`.
+- `osc52`: desligado por padrão; só ligue se o seu terminal suportar e
+  você aceitar que copiar escreva no clipboard via sequência do terminal.
+- `trustedFolders`: pastas que você marcou como confiáveis (comando
+  "Confiar nesta pasta" na paleta). Mesmo confiável, o Orbe não executa
+  nada do projeto: confiança só registra a sua decisão e libera os
+  avisos de pasta não confiável.
+
+## Arquivos, encodings e segurança
+
+- UTF-8 (com/sem BOM), UTF-16 LE/BE e Windows-1252 são detectados e
+  preservados ao salvar; CRLF/LF e quebra final também. Abrir e salvar
+  sem editar devolve os mesmos bytes.
+- Sem BOM e UTF-8 inválido: assume Windows-1252 e avisa no rodapé.
+  Caractere sem representação no encoding original: pergunta antes de
+  salvar como UTF-8.
+- Gravação atômica: falha não deixa arquivo pela metade. Somente
+  leitura, hardlink e mudança externa pedem confirmação antes de gravar.
+- Arquivo mudado por outro programa/agente de IA enquanto aberto: o
+  Orbe avisa. Sem edição sua, recarrega sozinho; com edição sua, mantém
+  o seu texto e pergunta na hora de salvar (sobrescrever ou recarregar).
+  Nada é descartado sem você escolher.
+- Arquivos sensíveis (`.env`, chaves etc.): aviso no rodapé, sem cópia
+  de recuperação, fora da busca nos arquivos.
+- Recuperação: edições não salvas são guardadas fora do projeto e, ao
+  reabrir, você pode comparar, restaurar (sem sobrescrever o original)
+  ou descartar.
+- Highlight desligado acima de 2 MB (aviso no rodapé).
+- Nenhum texto externo vai ao terminal sem neutralizar escapes/bidi;
+  colar insere o original e só neutraliza a exibição.
+- Sem rede, telemetria, plugins ou macros. Terminal só abre por ação
+  explícita sua (Ctrl+`) e roda o shell do sistema, sem comando
+  automático.
+
+## Limitações conhecidas
+
+- Sem LSP/autocomplete, sem painel Git, sem terminal integrado com PTY
+  (Ctrl+` suspende e abre o shell; `exit` volta).
+- Busca nos arquivos é texto simples (sem regex), com tetos de arquivos
+  e resultados, respeitando `.gitignore` simples.
+- Multicursor é básico: Ctrl+D adiciona ocorrências; digitar/apagar
+  aplica em todas; setas e Esc voltam a um cursor só.
+- Ainda não validado em Windows real: clipboard, ReplaceFileW,
+  junctions, atalhos interceptados pelo Windows Terminal/CMD/PowerShell
+  e instalação precisam desse teste.
+
+## Problemas comuns
+
+- **`orbe` não é reconhecido:** abra um terminal novo (PATH do usuário
+  só vale para processos novos) ou rode o caminho completo do `.exe`.
+- **Atalho não funciona:** o Windows Terminal pode interceptar; confira
+  nas configurações dele ou remapeie em `keybindings`.
+- **Ícones estranhos:** são glyphs de texto; sem fonte Nerd Font podem
+  aparecer como caixas. O editor continua utilizável.
+- **Arquivo mudou no disco:** escolha sobrescrever só se tiver certeza;
+  recarregar descarta as suas edições daquela aba.

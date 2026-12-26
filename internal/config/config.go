@@ -6,13 +6,16 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"runtime"
+	"strings"
 )
 
 type Config struct {
-	TabWidth    int               `json:"tabWidth"`
-	Explorer    bool              `json:"explorer"`
-	Keybindings map[string]string `json:"keybindings"`
-	OSC52       bool              `json:"osc52"` // opt-in; padrão desligado
+	TabWidth       int               `json:"tabWidth"`
+	Explorer       bool              `json:"explorer"`
+	Keybindings    map[string]string `json:"keybindings"`
+	OSC52          bool              `json:"osc52"` // opt-in; padrão desligado
+	TrustedFolders []string          `json:"trustedFolders"`
 }
 
 func Default() Config { return Config{TabWidth: 4, Explorer: true, Keybindings: map[string]string{}} }
@@ -38,4 +41,48 @@ func Load() Config {
 		c.TabWidth = 4
 	}
 	return c
+}
+
+func normPath(p string) string {
+	abs, err := filepath.Abs(filepath.Clean(p))
+	if err != nil {
+		abs = filepath.Clean(p)
+	}
+	if runtime.GOOS == "windows" {
+		abs = strings.ToLower(abs)
+	}
+	return abs
+}
+
+// IsTrusted: pasta marcada confiável pelo usuário (Workspace Trust).
+// Sem marca, restrito: config de projeto nunca é lida de qualquer forma.
+func (c Config) IsTrusted(root string) bool {
+	for _, f := range c.TrustedFolders {
+		if normPath(f) == normPath(root) {
+			return true
+		}
+	}
+	return false
+}
+
+// Trust marca a pasta e grava a config do usuário.
+func (c *Config) Trust(root string) error {
+	if !c.IsTrusted(root) {
+		c.TrustedFolders = append(c.TrustedFolders, root)
+	}
+	return c.Save()
+}
+func (c Config) Save() error {
+	p, err := Path()
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
+		return err
+	}
+	data, err := json.MarshalIndent(c, "", "  ")
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(p, append(data, '\n'), 0o600)
 }

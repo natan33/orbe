@@ -24,6 +24,9 @@ type Tab struct {
 	Sensitive  bool
 	Doc        *fileio.Document
 	RecoveryID string
+	ExtChanged bool // mudou fora com edição local pendente
+	Extra      []cursorSel
+	extWarned  string
 }
 
 func (t *Tab) Title() string {
@@ -66,6 +69,7 @@ func (t *Tab) offset(line, col int) int {
 	return off + len(lines[line])
 }
 func (t *Tab) Move(dLine, dCol int, sel bool) {
+	t.Extra = nil
 	if sel && t.Anchor < 0 {
 		t.Anchor = t.Cursor
 	}
@@ -90,6 +94,7 @@ func (t *Tab) Move(dLine, dCol int, sel bool) {
 	}
 }
 func (t *Tab) WordMove(dir int, sel bool) {
+	t.Extra = nil
 	if sel && t.Anchor < 0 {
 		t.Anchor = t.Cursor
 	}
@@ -152,6 +157,10 @@ func (t *Tab) Selected() string {
 	return t.Buf.String()[a:b]
 }
 func (t *Tab) Insert(s string) {
+	if len(t.Extra) > 0 {
+		t.applyRanges(func(a, b int) string { return s })
+		return
+	}
 	if a, b, ok := t.SelRange(); ok {
 		_ = t.Buf.Replace(a, b-a, s)
 		t.Cursor = a + len(s)
@@ -162,6 +171,25 @@ func (t *Tab) Insert(s string) {
 	t.Anchor = -1
 }
 func (t *Tab) Backspace() {
+	if len(t.Extra) > 0 {
+		text := t.Buf.String()
+		expand := func(anchor, cursor int) (int, int) {
+			if anchor >= 0 && anchor != cursor {
+				return anchor, cursor
+			}
+			if cursor > 0 {
+				_, sz := utf8.DecodeLastRuneInString(text[:cursor])
+				return cursor - sz, cursor
+			}
+			return cursor, cursor
+		}
+		t.Anchor, t.Cursor = expand(t.Anchor, t.Cursor)
+		for i, e := range t.Extra {
+			t.Extra[i].Anchor, t.Extra[i].Cursor = expand(e.Anchor, e.Cursor)
+		}
+		t.applyRanges(func(a, b int) string { return "" })
+		return
+	}
 	if a, b, ok := t.SelRange(); ok {
 		_ = t.Buf.Delete(a, b-a)
 		t.Cursor = a
@@ -175,6 +203,25 @@ func (t *Tab) Backspace() {
 	}
 }
 func (t *Tab) Delete() {
+	if len(t.Extra) > 0 {
+		text := t.Buf.String()
+		expand := func(anchor, cursor int) (int, int) {
+			if anchor >= 0 && anchor != cursor {
+				return anchor, cursor
+			}
+			if cursor < len(text) {
+				_, sz := utf8.DecodeRuneInString(text[cursor:])
+				return cursor, cursor + sz
+			}
+			return cursor, cursor
+		}
+		t.Anchor, t.Cursor = expand(t.Anchor, t.Cursor)
+		for i, e := range t.Extra {
+			t.Extra[i].Anchor, t.Extra[i].Cursor = expand(e.Anchor, e.Cursor)
+		}
+		t.applyRanges(func(a, b int) string { return "" })
+		return
+	}
 	if a, b, ok := t.SelRange(); ok {
 		_ = t.Buf.Delete(a, b-a)
 		t.Cursor = a

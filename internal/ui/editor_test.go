@@ -97,3 +97,25 @@ func TestCompareRecovery(t *testing.T) {
 		t.Fatal("comparação")
 	}
 }
+
+func TestMulticursorCtrlD(t *testing.T) {
+	x := tab("foo bar foo baz foo")
+	x.Cursor = 1
+	if !x.AddNextOccurrence() || x.Selected() != "foo" {
+		t.Fatal("selecionar palavra")
+	}
+	if !x.AddNextOccurrence() || !x.AddNextOccurrence() {
+		t.Fatal("próximas ocorrências")
+	}
+	if x.AddNextOccurrence() {
+		t.Fatal("não há quarta")
+	}
+	x.Insert("qux")
+	if x.Buf.String() != "qux bar qux baz qux" {
+		t.Fatal(x.Buf.String())
+	}
+	x.Backspace() // apaga 1 rune antes de cada cursor
+	if x.Buf.String() != "qu bar qu baz qu" {
+		t.Fatal("backspace multicursor: " + x.Buf.String())
+	}
+}

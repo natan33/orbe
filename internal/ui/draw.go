@@ -113,7 +113,7 @@ func (a *App) drawEditor(exW, w, h int) {
 		lineStart[i] = off
 		off += len(l) + 1
 	}
-	selA, selB, hasSel := t.SelRange()
+	selRanges := t.ranges()
 	spanIdx := 0
 	gutter := 6
 	for row := 0; row < viewH; row++ {
@@ -154,8 +154,10 @@ func (a *App) drawEditor(exW, w, h int) {
 					}
 				}
 			}
-			if hasSel && byteOff >= selA && byteOff < selB {
-				st = st.Background(colPurple).Foreground(colBg)
+			for _, sr := range selRanges {
+				if byteOff >= sr[0] && byteOff < sr[1] {
+					st = st.Background(colPurple).Foreground(colBg)
+				}
 			}
 			vis := safety.Visible(string(r))
 			if r == '\t' {
@@ -181,6 +183,9 @@ func (a *App) drawStatus(exW, w, h int) {
 	if t.Sensitive {
 		left = "⚠ arquivo sensível  " + left
 	}
+	if t.ExtChanged {
+		left = "⚠ mudou fora  " + left
+	}
 	if t.Doc != nil && t.Doc.Format.AssumedWindows1252 {
 		left = "⚠ Windows-1252 assumido  " + left
 	}
@@ -199,10 +204,12 @@ func (a *App) drawOverlay(w, h int) {
 	titles := map[mode]string{
 		modePalette: "Paleta de comandos", modeFiles: "Abrir arquivo ( > comandos)",
 		modeFind: "Buscar", modeReplace: "Substituir: buscar=>novo", modeGoto: "Ir para linha",
-		modeSaveAs:       "Salvar como (caminho)",
+		modeSaveAs:      "Salvar como (caminho)",
+		modeSearchFiles: "Buscar nos arquivos (Enter busca)", modeSearchResults: "Resultados (Enter abre)",
 		modeConfirmClose: "Aba não salva: [S]alvar [D]escartar [Esc] cancelar",
 		modeConfirmQuit:  "Sair sem salvar? [S]alvar tudo [D]escartar [Esc] cancelar",
 		modeRecovery:     "Recuperação: [C]omparar [R]estaurar [D]escartar [Esc] depois",
+		modeConfirmOpen:  "Abrir fora da pasta/UNC? [S]im [Esc] não",
 		modeConfirmSave:  "Confirmar: mudou=[S]obrescrever [R]ecarregar · leitura/hardlink=[S]im · encoding=[U]TF-8 · Esc cancela",
 	}
 	bw := min(70, w-4)
@@ -211,7 +218,7 @@ func (a *App) drawOverlay(w, h int) {
 	st := tcell.StyleDefault.Foreground(colFg).Background(colCur)
 	border := tcell.StyleDefault.Foreground(colPurple).Background(colCur)
 	rows := 3
-	if a.mode == modePalette || a.mode == modeFiles || a.mode == modeRecovery {
+	if a.mode == modePalette || a.mode == modeFiles || a.mode == modeRecovery || a.mode == modeSearchResults {
 		rows = 3 + min(12, len(a.labels))
 	}
 	for y := by; y < by+rows && y < h-1; y++ {

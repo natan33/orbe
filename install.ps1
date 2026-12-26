@@ -1,8 +1,7 @@
 # Orbe installer — sem administrador. Uso:
-#   irm https://.../install.ps1 | iex   (ou .\install.ps1 -Version v0.1.0)
-param([string]$Version = "latest", [string]$Repo = "")
+#   irm https://raw.githubusercontent.com/natan33/orbe/main/install.ps1 | iex
+param([string]$Version = "latest", [string]$Repo = "natan33/orbe")
 $ErrorActionPreference = "Stop"
-if (-not $Repo) { throw "Defina -Repo usuario/orbe (repositorio ainda nao publicado)." }
 $arch = if ($env:PROCESSOR_ARCHITECTURE -eq "ARM64") { "arm64" } else { "amd64" }
 $asset = "orbe-windows-$arch.exe"
 $url = if ($Version -eq "latest") { "https://github.com/$Repo/releases/latest/download/$asset" }

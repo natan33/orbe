@@ -517,3 +517,16 @@ func assertOriginalAndNoTemp(t *testing.T, dir, path string) {
 		t.Errorf("temporários esquecidos: %v", left)
 	}
 }
+
+func TestChangedOnDisk(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "a.txt")
+	os.WriteFile(p, []byte("um\n"), 0o644)
+	d, err := Load(p)
+	if err != nil || d.ChangedOnDisk() {
+		t.Fatalf("recém-aberto: %v", err)
+	}
+	os.WriteFile(p, []byte("dois dois\n"), 0o644)
+	if !d.ChangedOnDisk() {
+		t.Fatal("mudança externa não detectada")
+	}
+}

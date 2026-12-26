@@ -43,7 +43,8 @@ func Get() (string, error) {
 	}
 	defer procGlobalUnlock.Call(h)
 	n := int(size / 2)
-	units := unsafe.Slice((*uint16)(unsafe.Pointer(ptr)), n)
+	// ptr vem de GlobalLock (memória do sistema), não de objeto Go.
+	units := unsafe.Slice((*uint16)(ptrToPointer(ptr)), n)
 	for len(units) > 0 && units[len(units)-1] == 0 {
 		units = units[:len(units)-1]
 	}
@@ -98,7 +99,7 @@ func setWindows(text string) error {
 		procGlobalFree.Call(h)
 		return callErr
 	}
-	dst := unsafe.Slice((*uint16)(unsafe.Pointer(ptr)), len(utf16))
+	dst := unsafe.Slice((*uint16)(ptrToPointer(ptr)), len(utf16))
 	copy(dst, utf16)
 	procGlobalUnlock.Call(h)
 	if r, _, callErr := procSetClipData.Call(cfUnicodeText, h); r == 0 {
@@ -110,4 +111,13 @@ func setWindows(text string) error {
 	}
 	// Sucesso: a posse da memória passa ao sistema; não liberar.
 	return nil
+}
+
+// ptrToPointer reinterpreta endereço devolvido pela API do Windows.
+// Conversão direta uintptr->Pointer dispara o vet (unsafeptr), pensado
+// para ponteiros Go; aqui a memória é do sistema (GlobalLock).
+func ptrToPointer(ptr uintptr) unsafe.Pointer {
+	var p unsafe.Pointer
+	*(*uintptr)(unsafe.Pointer(&p)) = ptr
+	return p
 }

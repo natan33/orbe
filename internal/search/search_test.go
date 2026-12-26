@@ -1,0 +1,41 @@
+package search
+
+import (
+	"os"
+	"path/filepath"
+	"testing"
+)
+
+func write(t *testing.T, p, s string) {
+	t.Helper()
+	os.MkdirAll(filepath.Dir(p), 0o755)
+	if err := os.WriteFile(p, []byte(s), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+func TestGitignoreESearch(t *testing.T) {
+	root := t.TempDir()
+	write(t, filepath.Join(root, ".gitignore"), "*.log\nbuild/\n!important.log\n")
+	write(t, filepath.Join(root, "a.py"), "print('Orbe')\n")
+	write(t, filepath.Join(root, "x.log"), "Orbe log\n")
+	write(t, filepath.Join(root, "important.log"), "Orbe importante\n")
+	write(t, filepath.Join(root, "build", "b.py"), "Orbe build\n")
+	write(t, filepath.Join(root, ".env"), "SEGREDO=Orbe\n")
+	files := ListFiles(root)
+	seen := map[string]bool{}
+	for _, f := range files {
+		seen[f] = true
+	}
+	if !seen["a.py"] || seen["x.log"] || seen["build/b.py"] || !seen["important.log"] {
+		t.Fatalf("gitignore: %v", files)
+	}
+	res := Search(root, "orbe", 10)
+	for _, r := range res {
+		if r.Path == ".env" || r.Path == "x.log" || r.Path == "build/b.py" {
+			t.Fatalf("busca vazou ignorado/sensível: %+v", res)
+		}
+	}
+	if len(res) != 2 {
+		t.Fatalf("esperava 2 resultados: %+v", res)
+	}
+}

@@ -12,7 +12,7 @@ num Windows real ainda.
 | Catálogo de comandos/atalhos da tabela | Sim | `command.Definitions`, `TestDefinitionsTabelaDaSpec` |
 | Ctrl+P fuzzy arquivos, `>` paleta, F1 | Parcial | UI sem teste automatizado; índice síncrono a cada tecla, teto 5000 |
 | Fuzzy subsequência, bônus, sem acento, recentes | Sim | pacote `fuzzy`, testes de score/rank/recentes; UI não passa recentes |
-| Indexação 2º plano, cancelável, `.gitignore` | Não | ignora só `.git`/`node_modules`; não segue link de diretório (WalkDir) |
+| Indexação 2º plano, cancelável, `.gitignore` | Parcial | `.gitignore` simples (negacão, `**`, aninhado) no Ctrl+P/busca, testes; índice síncrono, teto 5000 |
 | Paleta mostra atalho, setas/Enter/Esc | Parcial | UI; Esc devolve foco |
 | Tecla líder Ctrl+K, rodapé, Esc/2 s | Parcial | T/R/S; timeout checado na tecla seguinte |
 | Salvar/nova/fechar/abas Alt+1..9, Ctrl+PgUp/PgDn | Parcial | UI |
@@ -21,9 +21,9 @@ num Windows real ainda.
 | Cada aba guarda cursor/rolagem/undo | Parcial | por aba; sem teste de troca |
 | Mesmo arquivo não abre em duas abas | Sim | identidade resolvida/SameFile, teste symlink+hardlink |
 | Undo/redo, copiar/recortar/colar | Parcial | clipboard ver 7.6 |
-| Buscar/substituir, ir para linha | Parcial | substituir usa formato `buscar=>novo`, sem campos separados |
+| Buscar/substituir, ir para linha | Parcial | substituir `buscar=>novo`; busca nos arquivos Ctrl+Shift+F respeita `.gitignore`, pula sensível/binário, teste |
 | Mover por palavra +Shift, Ctrl+/ comentar | Parcial | comentar só linha atual, prefixos limitados |
-| Atalhos remapeáveis, teste nos 3 ambientes | Não | config tem campo, UI não carrega config; sem Windows real |
+| Atalhos remapeáveis, teste nos 3 ambientes | Parcial | `keybindings` na config do usuário, conflito ignorado, teste; sem Windows real |
 | Mouse clique/arraste/roda 3 linhas/abas × e meio | Parcial | sem duplo clique palavra nem triplo linha |
 | Shift+roda horizontal, 60 quadros/s, margem 3 linhas | Parcial | margem sim; horizontal e teto de quadros não |
 | Explorer Ctrl+B, ícones, setas/Enter/mouse (5.4) | Parcial | glyphs texto; sem scroll da árvore além da tela |
@@ -36,17 +36,17 @@ num Windows real ainda.
 | 7.1 Sem elevação, aviso se elevado | Não | não pede elevação; não detecta/avisa elevado |
 | 7.1 Sem rede/telemetria/update | Sim | nenhum código de rede no app |
 | 7.1 Sem plugins/hooks/macros | Sim | terminal só por Ctrl+` explícito |
-| 7.1 Somente leitura sem alterar ACL | Parcial | fileio recusa sem `AllowReadOnly` (testado); UI não oferece confirmar |
-| 7.2 Workspace Trust | Não | config de projeto nunca é lida (restrito por omissão), mas não há confiar/store em `%LOCALAPPDATA%` |
+| 7.1 Somente leitura sem alterar ACL | Sim | fileio recusa sem `AllowReadOnly`; UI confirma antes |
+| 7.2 Workspace Trust | Parcial | restrito por omissão, config de projeto nunca lida; "Confiar nesta pasta" grava `trustedFolders` na config do usuário, teste |
 | 7.3 Sensíveis: padrões | Sim | `safety.IsSensitive`, `TestIsSensitive` |
 | 7.3 Aviso rodapé, sem recovery | Sim | UI avisa e pula; store recusa sem opt-in (testado) |
 | 7.3 Conteúdo fora de logs/erros/índice | Parcial | erros sem conteúdo; fuzzy indexa só nomes (inclui nome sensível) |
 | 7.4 Dispositivos/ADS recusados | Sim | `CheckPath`, testes |
 | 7.4 CanonicalWithin traversal/symlink escape | Sim | testes incl. link pendurado |
-| 7.4 UNC confirmar se não digitado | Não | `IsUNC` existe/testado; UI não confirma origem |
+| 7.4 UNC confirmar se não digitado | Sim | abrir via explorer/Ctrl+P/busca confirma UNC e destino fora da raiz |
 | 7.5 Symlink: salvar no destino, revalidar | Sim | `TestSaveSymlinkWritesTarget`, identidade/mudança testados |
-| 7.5 Destino real na aba, confirmar fora do projeto | Não | aba mostra nome do link; sem confirmação |
-| 7.5 Hardlink avisar/perguntar | Parcial | fileio recusa sem `AllowHardlinkBreak` (testado); UI não pergunta |
+| 7.5 Destino real na aba, confirmar fora do projeto | Parcial | confirma abrir fora da raiz; aba ainda mostra nome do link |
+| 7.5 Hardlink avisar/perguntar | Sim | fileio recusa; UI confirma antes de separar |
 | 7.6 Clipboard explícito, ≤1 MiB | Sim | Windows grava/lê Ctrl+V teto aviso; OSC52 opt-in desligado; recortar só apaga sucesso |
 | 7.6 Leitura só Ctrl+V | Sim | GetClipboardData Windows; sem OSC52 "?" |
 | 7.6 Paste original, exibição neutralizada | Sim | `TestPasteOriginalWarn`; aviso rodapé |
@@ -71,10 +71,12 @@ num Windows real ainda.
 | Highlight desligado >2 MB, cache | Sim | `syntax.Cache`, aviso no rodapé, testes de limite/cache |
 
 ## Lacunas prioritárias para revisão
-1. Workspace Trust (7.2) e confirmações da UI (UNC, hardlink, somente
-   leitura, symlink fora do projeto) — fileio já recusa, falta perguntar.
-2. Recovery: restaurar/comparar/descartar ao iniciar.
-3. Abas: deduplicar arquivo, nomes iguais com pasta, excesso rolável.
-4. Fuzzy: indexação em segundo plano + `.gitignore` + recentes na UI.
-5. Validar tudo num Windows real (clipboard API/OSC 52, ReplaceFileW,
-   atalhos interceptados pelo Windows Terminal).
+1. Validar tudo num Windows real (clipboard API/OSC 52, ReplaceFileW,
+   junctions, atalhos interceptados pelo Windows Terminal/CMD/PowerShell,
+   instalação sem admin) — CI windows-latest roda vet/testes/build.
+2. Release: workflow por tag `v*` gera exe amd64/arm64 + SHA-256;
+   não publicar sem confirmar workflow e teste Windows real.
+3. Abas: nomes iguais com pasta, excesso rolável, duplo/triplo clique.
+4. Fuzzy: indexação em segundo plano + recentes na UI.
+5. Multicursor básico (Ctrl+D) e busca nos arquivos sem regex; LSP/Git
+   fora do escopo atual.

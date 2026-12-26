@@ -20,6 +20,7 @@ import (
 	"orbe/internal/fileio"
 	"orbe/internal/fuzzy"
 	"orbe/internal/safety"
+	"orbe/internal/search"
 	"orbe/internal/syntax"
 )
 
@@ -49,6 +50,9 @@ const (
 	modeSaveAs
 	modeRecovery
 	modeConfirmSave
+	modeSearchFiles
+	modeSearchResults
+	modeConfirmOpen
 )
 
 type App struct {
@@ -78,6 +82,9 @@ type App struct {
 	pendTab   *Tab
 	pendOpts  fileio.Options
 	pendKind  string
+	pendPath  string
+	pendLine  int
+	keys      map[string]string
 }
 
 func OpenTab(path string, line int) (*Tab, error) {
@@ -138,6 +145,10 @@ func Run(paths []string, lines []int) error {
 	scr.EnableMouse()
 	scr.EnablePaste()
 	a := &App{ed: ed, explorer: NewExplorer(root), screen: scr, root: root, lastEdit: time.Now(), cfg: config.Load()}
+	a.keys = remappedKeys(a.cfg.Keybindings)
+	if !a.cfg.IsTrusted(root) {
+		ed.Msg = "pasta não confiável (restrito) · F1: Confiar nesta pasta"
+	}
 	if dir, err := fileio.DefaultRecoveryDir(); err == nil {
 		a.recovery, _ = fileio.NewRecoveryStore(dir)
 		if a.recovery != nil {
@@ -168,6 +179,7 @@ func (a *App) loop() {
 		case *tcell.EventResize:
 			a.screen.Sync()
 		case *tcell.EventInterrupt:
+			a.checkExternal()
 			a.maybeRecovery()
 		case *tcell.EventPaste:
 			// bracketed paste: entre Start/End, teclas são texto colado,
@@ -258,6 +270,64 @@ func (a *App) pasteClipboard() {
 	a.insertPaste(text)
 }
 
+// checkExternal: arquivo mudado por outro programa/agente. Sem edição
+// local recarrega; com edição avisa e mantém (salvar pergunta depois).
+func (a *App) checkExternal() {
+	for i, t := range a.ed.Tabs {
+		if t.Path == "" || t.Doc == nil || !t.Doc.ChangedOnDisk() {
+			continue
+		}
+		info, err := os.Stat(t.Path)
+		key := ""
+		if err == nil {
+			key = fmt.Sprintf("%d-%d", info.Size(), info.ModTime().UnixNano())
+		}
+		if key != "" && key == t.extWarned {
+			continue
+		}
+		t.extWarned = key
+		if t.Buf.Dirty() {
+			t.ExtChanged = true
+			a.ed.Msg = "⚠ " + safety.Visible(t.Title()) + " mudou fora; suas edições mantidas (salvar pergunta)"
+			continue
+		}
+		if nt, err := OpenTab(t.Path, 0); err == nil {
+			nt.Cursor = min(t.Cursor, nt.Buf.Len())
+			nt.Scroll = t.Scroll
+			a.ed.Tabs[i] = nt
+			a.ed.Msg = "recarregado: " + safety.Visible(nt.Title()) + " mudou fora"
+		}
+	}
+}
+
+// openPath confirma UNC ou destino fora da raiz (symlink) antes de abrir.
+func (a *App) openPath(path string, line int) {
+	need := safety.IsUNC(path)
+	if !need {
+		if resolved, err := filepath.EvalSymlinks(path); err == nil {
+			if _, err := safety.CanonicalWithin(a.root, resolved); err != nil {
+				need = true
+			}
+		}
+	}
+	if need {
+		a.pendPath, a.pendLine, a.mode = path, line, modeConfirmOpen
+		a.ed.Msg = safety.Visible(path)
+		return
+	}
+	a.openPathNow(path, line)
+}
+func (a *App) openPathNow(path string, line int) {
+	if nt, err := OpenTab(path, line); err == nil {
+		a.ed.Add(nt)
+		if line > 0 {
+			a.ed.Cur().GotoLine(line)
+		}
+		a.focusEx = false
+	} else {
+		a.ed.Msg = safety.Visible(err.Error())
+	}
+}
 func (a *App) maybeRecovery() {
 	if a.recovery == nil || time.Since(a.lastEdit) < 2*time.Second {
 		return
@@ -301,6 +371,7 @@ func (a *App) saveOpts(t *Tab, opts fileio.Options) {
 		return
 	}
 	t.Buf.MarkSaved()
+	t.ExtChanged, t.extWarned = false, ""
 	t.Encoding, t.EOL = t.Doc.Format.Encoding.String(), t.Doc.Format.LineEnding.String()
 	if a.recovery != nil && t.RecoveryID != "" {
 		_ = a.recovery.Delete(t.RecoveryID)
@@ -371,6 +442,9 @@ func extraCommands() []command.Command {
 		{ID: "edit.moveLineDown", Title: "Mover linha para baixo", Shortcut: "Alt+Down"},
 		{ID: "tab.closeOthers", Title: "Fechar outras abas"},
 		{ID: "file.reveal", Title: "Explorer: revelar arquivo atual"},
+		{ID: "search.files", Title: "Buscar nos arquivos…", Shortcut: "Ctrl+Shift+F"},
+		{ID: "trust.folder", Title: "Confiar nesta pasta"},
+		{ID: "edit.addNextOccurrence", Title: "Multicursor: próxima ocorrência", Shortcut: "Ctrl+D"},
 	}
 }
 func (a *App) openPalette(files bool) {
@@ -387,25 +461,13 @@ func (a *App) refreshItems() {
 	a.items, a.labels = nil, nil
 	if a.mode == modeFiles {
 		var cands []fuzzy.Candidate
-		_ = filepath.WalkDir(a.root, func(p string, d os.DirEntry, err error) error {
-			if err != nil {
-				return nil
-			}
-			if d.IsDir() && (d.Name() == ".git" || d.Name() == "node_modules") {
-				return filepath.SkipDir
-			}
-			if !d.IsDir() {
-				rel, _ := filepath.Rel(a.root, p)
-				cands = append(cands, fuzzy.Candidate{Text: rel})
-			}
-			if len(cands) > 5000 {
-				return filepath.SkipAll
-			}
-			return nil
-		})
+		for _, rel := range search.ListFiles(a.root) {
+			cands = append(cands, fuzzy.Candidate{Text: rel})
+		}
 		for _, r := range fuzzy.RankCandidates(a.input, cands) {
-			a.items = append(a.items, filepath.Join(a.root, cands[r.Index].Text))
-			a.labels = append(a.labels, Icon(cands[r.Index].Text, false)+" "+cands[r.Index].Text)
+			rel := cands[r.Index].Text
+			a.items = append(a.items, filepath.Join(a.root, filepath.FromSlash(rel)))
+			a.labels = append(a.labels, Icon(rel, false)+" "+rel)
 			if len(a.items) >= 50 {
 				break
 			}
@@ -426,8 +488,14 @@ func (a *App) refreshItems() {
 		d := byTitle[cands[r.Index].Text]
 		a.items = append(a.items, d.ID)
 		lbl := d.Title
-		if d.Shortcut != "" {
-			lbl += "  [" + d.Shortcut + "]"
+		shortcut := d.Shortcut
+		for spec, id := range a.keys {
+			if id == d.ID {
+				shortcut = spec
+			}
+		}
+		if shortcut != "" {
+			lbl += "  [" + shortcut + "]"
 		}
 		a.labels = append(a.labels, lbl)
 	}
@@ -465,9 +533,7 @@ func (a *App) exec(id string) {
 		if n := len(a.ed.Closed); n > 0 {
 			p := a.ed.Closed[n-1]
 			a.ed.Closed = a.ed.Closed[:n-1]
-			if nt, err := OpenTab(p, 0); err == nil {
-				a.ed.Add(nt)
-			}
+			a.openPath(p, 0)
 		}
 	case "edit.undo":
 		t.Buf.Undo()
@@ -481,9 +547,21 @@ func (a *App) exec(id string) {
 		a.copySelection(true)
 	case "edit.paste":
 		a.pasteClipboard()
+	case "edit.addNextOccurrence":
+		if !t.AddNextOccurrence() {
+			a.ed.Msg = "sem próxima ocorrência"
+		}
 	case "edit.selectAll":
 		t.Anchor = 0
 		t.Cursor = t.Buf.Len()
+	case "trust.folder":
+		if err := a.cfg.Trust(a.root); err != nil {
+			a.ed.Msg = "erro ao confiar: " + safety.Visible(err.Error())
+		} else {
+			a.ed.Msg = "pasta confiável: " + safety.Visible(a.root)
+		}
+	case "search.files":
+		a.mode, a.input, a.sel = modeSearchFiles, "", 0
 	case "edit.find":
 		a.mode, a.input = modeFind, a.findQ
 	case "edit.replace":
@@ -645,12 +723,7 @@ func (a *App) key(e *tcell.EventKey) {
 			return
 		case tcell.KeyEnter:
 			if p := a.explorer.Toggle(); p != "" {
-				if nt, err := OpenTab(p, 0); err == nil {
-					a.ed.Add(nt)
-					a.focusEx = false
-				} else {
-					a.ed.Msg = safety.Visible(err.Error())
-				}
+				a.openPath(p, 0)
 			}
 			return
 		case tcell.KeyEsc, tcell.KeyTab:
@@ -660,6 +733,10 @@ func (a *App) key(e *tcell.EventKey) {
 		if !(ctrl && e.Rune() == 'b') {
 			// demais atalhos seguem abaixo
 		}
+	}
+	if id, ok := a.keys[eventKeySpec(e)]; ok {
+		a.exec(id)
+		return
 	}
 	switch e.Key() {
 	case tcell.KeyCtrlP:
@@ -681,7 +758,11 @@ func (a *App) key(e *tcell.EventKey) {
 		a.exec("edit.redo")
 		return
 	case tcell.KeyCtrlF:
-		a.exec("edit.find")
+		if shift {
+			a.exec("search.files")
+		} else {
+			a.exec("edit.find")
+		}
 		return
 	case tcell.KeyCtrlH:
 		a.exec("edit.replace")
@@ -697,6 +778,9 @@ func (a *App) key(e *tcell.EventKey) {
 		return
 	case tcell.KeyCtrlB:
 		a.exec("view.explorer")
+		return
+	case tcell.KeyCtrlD:
+		a.exec("edit.addNextOccurrence")
 		return
 	case tcell.KeyCtrlK:
 		a.leader, a.leaderAt = true, time.Now()
@@ -784,6 +868,7 @@ func (a *App) key(e *tcell.EventKey) {
 		t.Delete()
 	case tcell.KeyEsc:
 		t.Anchor = -1
+		t.Extra = nil
 	case tcell.KeyRune:
 		r := e.Rune()
 		if ctrl && r == '`' {
@@ -818,6 +903,14 @@ func (a *App) keyOverlay(e *tcell.EventKey) {
 	}
 	if a.mode == modeRecovery {
 		a.keyRecovery(e)
+		return
+	}
+	if a.mode == modeConfirmOpen {
+		a.mode = modeEdit
+		if e.Rune() == 's' || e.Rune() == 'S' {
+			a.openPathNow(a.pendPath, a.pendLine)
+		}
+		a.pendPath = ""
 		return
 	}
 	switch a.mode {
@@ -865,7 +958,9 @@ func (a *App) keyOverlay(e *tcell.EventKey) {
 			_, sz := utf8.DecodeLastRuneInString(a.input)
 			a.input = a.input[:len(a.input)-sz]
 			a.sel = 0
-			a.refreshItems()
+			if a.mode == modePalette || a.mode == modeFiles {
+				a.refreshItems()
+			}
 		}
 	case tcell.KeyEnter:
 		a.confirmOverlay()
@@ -892,11 +987,32 @@ func (a *App) confirmOverlay() {
 	case modeFiles:
 		a.mode = modeEdit
 		if a.sel < len(a.items) {
-			if nt, err := OpenTab(a.items[a.sel], 0); err == nil {
-				a.ed.Add(nt)
-			} else {
-				a.ed.Msg = safety.Visible(err.Error())
+			a.openPath(a.items[a.sel], 0)
+		}
+	case modeSearchFiles:
+		res := search.Search(a.root, a.input, 100)
+		a.items, a.labels, a.sel = nil, nil, 0
+		for _, r := range res {
+			a.items = append(a.items, fmt.Sprintf("%s:%d", filepath.Join(a.root, filepath.FromSlash(r.Path)), r.Line))
+			a.labels = append(a.labels, fmt.Sprintf("%s:%d  %s", r.Path, r.Line, r.Text))
+		}
+		if len(res) == 0 {
+			a.mode = modeEdit
+			a.ed.Msg = "nada encontrado nos arquivos"
+		} else {
+			a.mode = modeSearchResults
+		}
+	case modeSearchResults:
+		a.mode = modeEdit
+		if a.sel < len(a.items) {
+			item := a.items[a.sel]
+			line := 0
+			path := item
+			if i := strings.LastIndex(item, ":"); i > 1 {
+				line, _ = strconv.Atoi(item[i+1:])
+				path = item[:i]
 			}
+			a.openPath(path, line)
 		}
 	case modeFind:
 		a.findQ = a.input
@@ -984,10 +1100,7 @@ func (a *App) mouse(e *tcell.EventMouse) {
 			a.focusEx = true
 			if e.Buttons()&tcell.Button1 != 0 {
 				if p := a.explorer.Toggle(); p != "" {
-					if nt, err := OpenTab(p, 0); err == nil {
-						a.ed.Add(nt)
-						a.focusEx = false
-					}
+					a.openPath(p, 0)
 				}
 			}
 		}
