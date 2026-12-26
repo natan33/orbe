@@ -1,0 +1,332 @@
+package ui
+
+import (
+	"os"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"unicode/utf8"
+
+	"orbe/internal/buffer"
+	"orbe/internal/fileio"
+)
+
+type Tab struct {
+	Path       string
+	Buf        *buffer.Buffer
+	Cursor     int // byte offset
+	Anchor     int // -1 sem seleção
+	Scroll     int // primeira linha visível
+	HScroll    int
+	Encoding   string
+	EOL        string
+	Lang       string
+	Sensitive  bool
+	Doc        *fileio.Document
+	RecoveryID string
+}
+
+func (t *Tab) Title() string {
+	if t.Path == "" {
+		return "sem título"
+	}
+	return filepath.Base(t.Path)
+}
+func (t *Tab) Lines() []string { return strings.Split(t.Buf.String(), "\n") }
+func (t *Tab) LineCol() (int, int) {
+	s := t.Buf.String()
+	if t.Cursor > len(s) {
+		t.Cursor = len(s)
+	}
+	before := s[:t.Cursor]
+	line := strings.Count(before, "\n")
+	col := utf8.RuneCountInString(before[strings.LastIndex(before, "\n")+1:])
+	return line, col
+}
+func (t *Tab) offset(line, col int) int {
+	lines := t.Lines()
+	if line < 0 {
+		line = 0
+	}
+	if line >= len(lines) {
+		line = len(lines) - 1
+	}
+	off := 0
+	for i := 0; i < line; i++ {
+		off += len(lines[i]) + 1
+	}
+	// col em runes
+	n := 0
+	for i := range lines[line] {
+		if n == col {
+			return off + i
+		}
+		n++
+	}
+	return off + len(lines[line])
+}
+func (t *Tab) Move(dLine, dCol int, sel bool) {
+	if sel && t.Anchor < 0 {
+		t.Anchor = t.Cursor
+	}
+	if !sel {
+		t.Anchor = -1
+	}
+	line, col := t.LineCol()
+	if dLine != 0 {
+		t.Cursor = t.offset(line+dLine, col)
+		return
+	}
+	s := t.Buf.String()
+	for dCol > 0 && t.Cursor < len(s) {
+		_, sz := utf8.DecodeRuneInString(s[t.Cursor:])
+		t.Cursor += sz
+		dCol--
+	}
+	for dCol < 0 && t.Cursor > 0 {
+		_, sz := utf8.DecodeLastRuneInString(s[:t.Cursor])
+		t.Cursor -= sz
+		dCol++
+	}
+}
+func (t *Tab) WordMove(dir int, sel bool) {
+	if sel && t.Anchor < 0 {
+		t.Anchor = t.Cursor
+	}
+	if !sel {
+		t.Anchor = -1
+	}
+	s := t.Buf.String()
+	i := t.Cursor
+	isW := func(r rune) bool {
+		return r == '_' || ('a' <= r && r <= 'z') || ('A' <= r && r <= 'Z') || ('0' <= r && r <= '9') || r > 127
+	}
+	if dir > 0 {
+		for i < len(s) {
+			r, sz := utf8.DecodeRuneInString(s[i:])
+			if isW(r) {
+				break
+			}
+			i += sz
+		}
+		for i < len(s) {
+			r, sz := utf8.DecodeRuneInString(s[i:])
+			if !isW(r) {
+				break
+			}
+			i += sz
+		}
+	} else {
+		for i > 0 {
+			r, sz := utf8.DecodeLastRuneInString(s[:i])
+			if isW(r) {
+				break
+			}
+			i -= sz
+		}
+		for i > 0 {
+			r, sz := utf8.DecodeLastRuneInString(s[:i])
+			if !isW(r) {
+				break
+			}
+			i -= sz
+		}
+	}
+	t.Cursor = i
+}
+func (t *Tab) SelRange() (int, int, bool) {
+	if t.Anchor < 0 || t.Anchor == t.Cursor {
+		return 0, 0, false
+	}
+	a, b := t.Anchor, t.Cursor
+	if a > b {
+		a, b = b, a
+	}
+	return a, b, true
+}
+func (t *Tab) Selected() string {
+	a, b, ok := t.SelRange()
+	if !ok {
+		return ""
+	}
+	return t.Buf.String()[a:b]
+}
+func (t *Tab) Insert(s string) {
+	if a, b, ok := t.SelRange(); ok {
+		_ = t.Buf.Replace(a, b-a, s)
+		t.Cursor = a + len(s)
+	} else {
+		_ = t.Buf.Insert(t.Cursor, s)
+		t.Cursor += len(s)
+	}
+	t.Anchor = -1
+}
+func (t *Tab) Backspace() {
+	if a, b, ok := t.SelRange(); ok {
+		_ = t.Buf.Delete(a, b-a)
+		t.Cursor = a
+		t.Anchor = -1
+		return
+	}
+	if t.Cursor > 0 {
+		_, sz := utf8.DecodeLastRuneInString(t.Buf.String()[:t.Cursor])
+		_ = t.Buf.Delete(t.Cursor-sz, sz)
+		t.Cursor -= sz
+	}
+}
+func (t *Tab) Delete() {
+	if a, b, ok := t.SelRange(); ok {
+		_ = t.Buf.Delete(a, b-a)
+		t.Cursor = a
+		t.Anchor = -1
+		return
+	}
+	s := t.Buf.String()
+	if t.Cursor < len(s) {
+		_, sz := utf8.DecodeRuneInString(s[t.Cursor:])
+		_ = t.Buf.Delete(t.Cursor, sz)
+	}
+}
+func (t *Tab) GotoLine(n int) { t.Cursor = t.offset(n-1, 0); t.Anchor = -1 }
+
+// Comment toggles // or # conforme linguagem.
+func (t *Tab) Comment() {
+	prefix := "// "
+	switch t.Lang {
+	case "Python", "Shell", "Bash", "PowerShell", "R", "YAML":
+		prefix = "# "
+	case "SQL":
+		prefix = "-- "
+	}
+	line, _ := t.LineCol()
+	start := t.offset(line, 0)
+	s := t.Buf.String()
+	rest := s[start:]
+	trim := strings.TrimLeft(rest, " \t")
+	indent := len(rest) - len(trim)
+	if strings.HasPrefix(trim, prefix) {
+		_ = t.Buf.Delete(start+indent, len(prefix))
+	} else {
+		_ = t.Buf.Insert(start+indent, prefix)
+	}
+}
+
+// Find próximo a partir do cursor (wrap). Retorna false se não achar.
+func (t *Tab) Find(q string) bool {
+	if q == "" {
+		return false
+	}
+	s := t.Buf.String()
+	i := strings.Index(s[min(t.Cursor+1, len(s)):], q)
+	if i >= 0 {
+		t.Cursor = t.Cursor + 1 + i
+		t.Anchor = t.Cursor + len(q)
+		// seleção: anchor fim, cursor início p/ próxima busca avançar
+		t.Cursor, t.Anchor = t.Anchor, t.Cursor
+		return true
+	}
+	i = strings.Index(s, q)
+	if i < 0 {
+		return false
+	}
+	t.Anchor = i
+	t.Cursor = i + len(q)
+	return true
+}
+func (t *Tab) ReplaceAll(q, r string) int {
+	if q == "" {
+		return 0
+	}
+	s := t.Buf.String()
+	n := strings.Count(s, q)
+	if n == 0 {
+		return 0
+	}
+	_ = t.Buf.Replace(0, len(s), strings.ReplaceAll(s, q, r))
+	t.Cursor = min(t.Cursor, t.Buf.Len())
+	t.Anchor = -1
+	return n
+}
+
+type Editor struct {
+	Tabs   []*Tab
+	Active int
+	Closed []string
+	Msg    string
+}
+
+func (e *Editor) Cur() *Tab {
+	if len(e.Tabs) == 0 {
+		return nil
+	}
+	return e.Tabs[e.Active]
+}
+
+// SameFileIdentity: mesmo arquivo por caminho resolvido (case-insensitive
+// no Windows) ou identidade no disco (symlink/hardlink, os.SameFile).
+func SameFileIdentity(a, b *Tab) bool {
+	if a == nil || b == nil || a.Path == "" || b.Path == "" {
+		return false
+	}
+	pa, pb := a.Path, b.Path
+	if a.Doc != nil && a.Doc.ResolvedPath != "" {
+		pa = a.Doc.ResolvedPath
+	}
+	if b.Doc != nil && b.Doc.ResolvedPath != "" {
+		pb = b.Doc.ResolvedPath
+	}
+	ca, err1 := filepath.Abs(filepath.Clean(pa))
+	cb, err2 := filepath.Abs(filepath.Clean(pb))
+	if err1 == nil && err2 == nil {
+		if runtime.GOOS == "windows" {
+			ca, cb = strings.ToLower(ca), strings.ToLower(cb)
+		}
+		if ca == cb {
+			return true
+		}
+	}
+	ia, err1 := os.Stat(pa)
+	ib, err2 := os.Stat(pb)
+	return err1 == nil && err2 == nil && os.SameFile(ia, ib)
+}
+func (e *Editor) Find(t *Tab) int {
+	for i, x := range e.Tabs {
+		if SameFileIdentity(x, t) {
+			return i
+		}
+	}
+	return -1
+}
+func (e *Editor) Add(t *Tab) int {
+	if i := e.Find(t); i >= 0 {
+		e.Active = i
+		return i
+	}
+	if t.Anchor == 0 && t.Cursor == 0 {
+		t.Anchor = -1
+	}
+	e.Tabs = append(e.Tabs, t)
+	e.Active = len(e.Tabs) - 1
+	return e.Active
+}
+func (e *Editor) Close(i int) {
+	if i < 0 || i >= len(e.Tabs) {
+		return
+	}
+	if p := e.Tabs[i].Path; p != "" {
+		e.Closed = append(e.Closed, p)
+	}
+	e.Tabs = append(e.Tabs[:i], e.Tabs[i+1:]...)
+	if e.Active >= len(e.Tabs) {
+		e.Active = len(e.Tabs) - 1
+	}
+	if e.Active < 0 {
+		e.Active = 0
+	}
+}
+func (e *Editor) Next(d int) {
+	if len(e.Tabs) == 0 {
+		return
+	}
+	e.Active = (e.Active + d + len(e.Tabs)) % len(e.Tabs)
+}

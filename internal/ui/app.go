@@ -1,0 +1,1019 @@
+package ui
+
+import (
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"strconv"
+	"strings"
+	"time"
+	"unicode/utf8"
+
+	"errors"
+	"github.com/gdamore/tcell/v2"
+	"orbe/internal/buffer"
+	"orbe/internal/clipboard"
+	"orbe/internal/command"
+	"orbe/internal/config"
+	"orbe/internal/fileio"
+	"orbe/internal/fuzzy"
+	"orbe/internal/safety"
+	"orbe/internal/syntax"
+)
+
+var (
+	colBg     = tcell.GetColor(syntax.ColorBackground)
+	colCur    = tcell.GetColor(syntax.ColorCurrentLine)
+	colFg     = tcell.GetColor(syntax.ColorForeground)
+	colMuted  = tcell.GetColor(syntax.ColorComment)
+	colPink   = tcell.GetColor(syntax.ColorPink)
+	colPurple = tcell.GetColor(syntax.ColorPurple)
+	colGreen  = tcell.GetColor(syntax.ColorGreen)
+	colYellow = tcell.GetColor(syntax.ColorYellow)
+	colRed    = tcell.GetColor(syntax.ColorRed)
+)
+
+type mode int
+
+const (
+	modeEdit mode = iota
+	modePalette
+	modeFiles
+	modeFind
+	modeReplace
+	modeGoto
+	modeConfirmClose
+	modeConfirmQuit
+	modeSaveAs
+	modeRecovery
+	modeConfirmSave
+)
+
+type App struct {
+	ed        *Editor
+	explorer  *Explorer
+	screen    tcell.Screen
+	root      string
+	mode      mode
+	input     string
+	sel       int
+	items     []string // palette ids ou arquivos
+	labels    []string
+	leader    bool
+	leaderAt  time.Time
+	focusEx   bool
+	findQ     string
+	clip      string
+	quit      bool
+	recovery  *fileio.RecoveryStore
+	lastEdit  time.Time
+	dragging  bool
+	pasting   bool
+	pasteWarn bool
+	hl        syntax.Cache
+	cfg       config.Config
+	recList   []fileio.RecoveryEntry
+	pendTab   *Tab
+	pendOpts  fileio.Options
+	pendKind  string
+}
+
+func OpenTab(path string, line int) (*Tab, error) {
+	doc, err := fileio.Load(path)
+	if err != nil {
+		if os.IsNotExist(err) {
+			doc, err = fileio.NewDocument(path, fileio.Format{})
+			if err != nil {
+				return nil, err
+			}
+		} else {
+			return nil, err
+		}
+	}
+	b, err := buffer.New(doc.Text)
+	if err != nil {
+		return nil, err
+	}
+	t := &Tab{Path: path, Buf: b, Anchor: -1, Doc: doc, Sensitive: doc.Sensitive,
+		Encoding: doc.Format.Encoding.String(), EOL: doc.Format.LineEnding.String(),
+		Lang: string(syntax.Detect(path, doc.Text))}
+	if line > 0 {
+		t.GotoLine(line)
+	}
+	return t, nil
+}
+func NewTab() *Tab {
+	b, _ := buffer.New("")
+	doc, _ := fileio.NewDocument("", fileio.Format{})
+	return &Tab{Buf: b, Anchor: -1, Doc: doc, Encoding: "UTF-8", EOL: "LF", Lang: "Texto"}
+}
+
+func Run(paths []string, lines []int) error {
+	ed := &Editor{}
+	root, _ := os.Getwd()
+	for i, p := range paths {
+		abs, _ := filepath.Abs(p)
+		t, err := OpenTab(abs, lines[i])
+		if err != nil {
+			return err
+		}
+		ed.Add(t)
+		if i == 0 {
+			root = filepath.Dir(abs)
+		}
+	}
+	if len(ed.Tabs) == 0 {
+		ed.Add(NewTab())
+	}
+	scr, err := tcell.NewScreen()
+	if err != nil {
+		return err
+	}
+	if err := scr.Init(); err != nil {
+		return err
+	}
+	defer scr.Fini()
+	scr.EnableMouse()
+	scr.EnablePaste()
+	a := &App{ed: ed, explorer: NewExplorer(root), screen: scr, root: root, lastEdit: time.Now(), cfg: config.Load()}
+	if dir, err := fileio.DefaultRecoveryDir(); err == nil {
+		a.recovery, _ = fileio.NewRecoveryStore(dir)
+		if a.recovery != nil {
+			_, _ = a.recovery.Prune(time.Now())
+			if list, _ := a.recovery.List(); len(list) > 0 {
+				a.recList = list
+				a.mode = modeRecovery
+				a.refreshRecoveryLabels()
+			}
+		}
+	}
+	a.loop()
+	return nil
+}
+
+func (a *App) loop() {
+	tick := time.NewTicker(500 * time.Millisecond)
+	defer tick.Stop()
+	go func() {
+		for range tick.C {
+			a.screen.PostEvent(tcell.NewEventInterrupt(nil))
+		}
+	}()
+	for !a.quit {
+		a.draw()
+		ev := a.screen.PollEvent()
+		switch e := ev.(type) {
+		case *tcell.EventResize:
+			a.screen.Sync()
+		case *tcell.EventInterrupt:
+			a.maybeRecovery()
+		case *tcell.EventPaste:
+			// bracketed paste: entre Start/End, teclas são texto colado,
+			// nunca atalhos (SPEC 7.6).
+			if e.Start() {
+				a.pasting, a.pasteWarn = true, false
+			} else {
+				a.pasting = false
+				if a.pasteWarn {
+					a.ed.Msg = "⚠ colado original com controles/bidi (exibição neutralizada)"
+				}
+			}
+		case *tcell.EventMouse:
+			a.mouse(e)
+		case *tcell.EventKey:
+			a.key(e)
+		}
+	}
+}
+
+// pasteText insere o original (só CRLF/CR viram LF do buffer); controles/
+// bidi ficam no texto e são neutralizados na exibição (safety.Visible).
+// Devolve aviso se houver controle/bidi/invisível.
+func pasteText(s string) (string, bool) {
+	warn := false
+	for _, r := range s {
+		if (r < 0x20 && r != '\n' && r != '\t' && r != '\r') || (r >= 0x7f && r <= 0x9f) ||
+			(r >= 0x202a && r <= 0x202e) || (r >= 0x2066 && r <= 0x2069) ||
+			r == 0x200b || r == 0x200c || r == 0x200d || r == 0xfeff {
+			warn = true
+			break
+		}
+	}
+	s = strings.ReplaceAll(s, "\r\n", "\n")
+	s = strings.ReplaceAll(s, "\r", "\n")
+	return s, warn
+}
+func (a *App) insertPaste(raw string) {
+	text, warn := pasteText(raw)
+	a.ed.Cur().Insert(text)
+	if warn {
+		a.ed.Msg = "⚠ colado original com controles/bidi (exibição neutralizada)"
+	}
+}
+
+func (a *App) copySelection(cut bool) {
+	t := a.ed.Cur()
+	sel := t.Selected()
+	if sel == "" {
+		return
+	}
+	err := clipboard.Set(sel, os.Stdout, a.cfg.OSC52)
+	if err != nil {
+		a.clip = sel
+		if cut {
+			// Recortar só apaga com sucesso no clipboard do sistema.
+			a.ed.Msg = "⚠ recortar cancelado: clipboard do sistema recusou (texto mantido)"
+			return
+		}
+		a.ed.Msg = "copiado só no Orbe (clipboard do sistema recusou)"
+		return
+	}
+	a.clip = sel
+	if t.Sensitive {
+		a.ed.Msg = "⚠ seleção de arquivo sensível copiada"
+	} else {
+		a.ed.Msg = "copiado"
+	}
+	if cut {
+		t.Backspace()
+	}
+}
+func (a *App) pasteClipboard() {
+	text, err := clipboard.Get()
+	if errors.Is(err, clipboard.ErrTooLarge) {
+		a.ed.Msg = "⚠ clipboard acima de 1 MiB: nada colado"
+		return
+	}
+	if err != nil || text == "" {
+		if a.clip != "" {
+			a.insertPaste(a.clip)
+		} else if err != nil {
+			a.ed.Msg = "clipboard indisponível/vazio"
+		}
+		return
+	}
+	a.clip = text
+	a.insertPaste(text)
+}
+
+func (a *App) maybeRecovery() {
+	if a.recovery == nil || time.Since(a.lastEdit) < 2*time.Second {
+		return
+	}
+	for _, t := range a.ed.Tabs {
+		if t.Buf.Dirty() && !t.Sensitive && t.Path != "" {
+			id, err := a.recovery.Write(t.Path, t.Buf.String(), t.Doc.Format, fileio.RecoveryOptions{ID: t.RecoveryID})
+			if err == nil {
+				t.RecoveryID = id
+			}
+		}
+	}
+	a.lastEdit = time.Now()
+}
+func (a *App) save(t *Tab) { a.saveOpts(t, fileio.Options{}) }
+func (a *App) saveOpts(t *Tab, opts fileio.Options) {
+	if t.Path == "" {
+		a.mode = modeSaveAs
+		a.input = ""
+		return
+	}
+	err := t.Doc.Save(t.Buf.String(), opts)
+	if err != nil {
+		switch {
+		case errors.Is(err, fileio.ErrChangedOnDisk) && !opts.AllowChanged:
+			a.pendTab, a.pendOpts, a.pendKind = t, opts, "changed"
+			a.mode = modeConfirmSave
+			a.ed.Msg = "arquivo mudou no disco"
+		case errors.Is(err, fileio.ErrReadOnly) && !opts.AllowReadOnly:
+			a.pendTab, a.pendOpts, a.pendKind = t, opts, "readonly"
+			a.mode = modeConfirmSave
+		case errors.Is(err, fileio.ErrHardlink) && !opts.AllowHardlinkBreak:
+			a.pendTab, a.pendOpts, a.pendKind = t, opts, "hardlink"
+			a.mode = modeConfirmSave
+		case errors.Is(err, fileio.ErrUnrepresentable):
+			a.pendTab, a.pendOpts, a.pendKind = t, opts, "encoding"
+			a.mode = modeConfirmSave
+		default:
+			a.ed.Msg = "erro ao salvar: " + safety.Visible(err.Error())
+		}
+		return
+	}
+	t.Buf.MarkSaved()
+	t.Encoding, t.EOL = t.Doc.Format.Encoding.String(), t.Doc.Format.LineEnding.String()
+	if a.recovery != nil && t.RecoveryID != "" {
+		_ = a.recovery.Delete(t.RecoveryID)
+		t.RecoveryID = ""
+	}
+	a.ed.Msg = "salvo " + safety.Visible(t.Title())
+	a.explorer.Refresh()
+}
+func (a *App) confirmSaveKey(r rune) {
+	t, opts, kind := a.pendTab, a.pendOpts, a.pendKind
+	a.mode = modeEdit
+	if t == nil {
+		return
+	}
+	switch kind {
+	case "changed":
+		if r == 's' || r == 'S' { // sobrescrever
+			opts.AllowChanged = true
+			a.saveOpts(t, opts)
+		} else if r == 'r' || r == 'R' { // recarregar do disco
+			if nt, err := OpenTab(t.Path, 0); err == nil {
+				for i, x := range a.ed.Tabs {
+					if x == t {
+						a.ed.Tabs[i] = nt
+						a.ed.Active = i
+					}
+				}
+				a.ed.Msg = "recarregado do disco (edições descartadas)"
+			} else {
+				a.ed.Msg = safety.Visible(err.Error())
+			}
+		}
+	case "readonly":
+		if r == 's' || r == 'S' {
+			opts.AllowReadOnly = true
+			a.saveOpts(t, opts)
+		}
+	case "hardlink":
+		if r == 's' || r == 'S' {
+			opts.AllowHardlinkBreak = true
+			a.saveOpts(t, opts)
+		}
+	case "encoding":
+		if r == 'u' || r == 'U' { // salvar como UTF-8
+			t.Doc.Format.Encoding = fileio.EncodingUTF8
+			a.saveOpts(t, opts)
+		}
+	}
+	a.pendTab = nil
+}
+
+func (a *App) saveAll() {
+	for _, t := range a.ed.Tabs {
+		if t.Buf.Dirty() && t.Path != "" {
+			a.save(t)
+		}
+	}
+}
+
+func extraCommands() []command.Command {
+	return []command.Command{
+		{ID: "file.saveAll", Title: "Salvar tudo", Shortcut: "Ctrl+K S"},
+		{ID: "view.explorer", Title: "Mostrar/ocultar explorer", Shortcut: "Ctrl+B"},
+		{ID: "terminal.open", Title: "Terminal: abrir PowerShell", Shortcut: "Ctrl+`"},
+		{ID: "edit.selectAll", Title: "Selecionar tudo", Shortcut: "Ctrl+A"},
+		{ID: "edit.duplicateLine", Title: "Duplicar linha", Shortcut: "Shift+Alt+Down"},
+		{ID: "edit.moveLineUp", Title: "Mover linha para cima", Shortcut: "Alt+Up"},
+		{ID: "edit.moveLineDown", Title: "Mover linha para baixo", Shortcut: "Alt+Down"},
+		{ID: "tab.closeOthers", Title: "Fechar outras abas"},
+		{ID: "file.reveal", Title: "Explorer: revelar arquivo atual"},
+	}
+}
+func (a *App) openPalette(files bool) {
+	a.input = ""
+	a.sel = 0
+	if files {
+		a.mode = modeFiles
+	} else {
+		a.mode = modePalette
+	}
+	a.refreshItems()
+}
+func (a *App) refreshItems() {
+	a.items, a.labels = nil, nil
+	if a.mode == modeFiles {
+		var cands []fuzzy.Candidate
+		_ = filepath.WalkDir(a.root, func(p string, d os.DirEntry, err error) error {
+			if err != nil {
+				return nil
+			}
+			if d.IsDir() && (d.Name() == ".git" || d.Name() == "node_modules") {
+				return filepath.SkipDir
+			}
+			if !d.IsDir() {
+				rel, _ := filepath.Rel(a.root, p)
+				cands = append(cands, fuzzy.Candidate{Text: rel})
+			}
+			if len(cands) > 5000 {
+				return filepath.SkipAll
+			}
+			return nil
+		})
+		for _, r := range fuzzy.RankCandidates(a.input, cands) {
+			a.items = append(a.items, filepath.Join(a.root, cands[r.Index].Text))
+			a.labels = append(a.labels, Icon(cands[r.Index].Text, false)+" "+cands[r.Index].Text)
+			if len(a.items) >= 50 {
+				break
+			}
+		}
+		return
+	}
+	defs := append(command.Definitions(), extraCommands()...)
+	var cands []fuzzy.Candidate
+	byTitle := map[string]command.Command{}
+	for _, d := range defs {
+		if d.Hidden {
+			continue
+		}
+		cands = append(cands, fuzzy.Candidate{Text: d.Title})
+		byTitle[d.Title] = d
+	}
+	for _, r := range fuzzy.RankCandidates(a.input, cands) {
+		d := byTitle[cands[r.Index].Text]
+		a.items = append(a.items, d.ID)
+		lbl := d.Title
+		if d.Shortcut != "" {
+			lbl += "  [" + d.Shortcut + "]"
+		}
+		a.labels = append(a.labels, lbl)
+	}
+}
+func (a *App) exec(id string) {
+	t := a.ed.Cur()
+	switch id {
+	case "file.open":
+		a.openPalette(true)
+	case "palette.commands":
+		a.openPalette(false)
+	case "file.save":
+		a.save(t)
+	case "file.saveAll":
+		a.saveAll()
+	case "tab.new":
+		a.ed.Add(NewTab())
+	case "tab.close":
+		a.closeTab(a.ed.Active)
+	case "tab.closeOthers":
+		for i := len(a.ed.Tabs) - 1; i >= 0; i-- {
+			if i != a.ed.Active && !a.ed.Tabs[i].Buf.Dirty() {
+				a.ed.Close(i)
+			}
+		}
+	case "tab.previous":
+		a.ed.Next(-1)
+	case "tab.next":
+		a.ed.Next(1)
+	case "tab.list":
+		a.openPalette(false)
+		a.input = "aba"
+		a.refreshItems()
+	case "tab.reopenClosed":
+		if n := len(a.ed.Closed); n > 0 {
+			p := a.ed.Closed[n-1]
+			a.ed.Closed = a.ed.Closed[:n-1]
+			if nt, err := OpenTab(p, 0); err == nil {
+				a.ed.Add(nt)
+			}
+		}
+	case "edit.undo":
+		t.Buf.Undo()
+		t.Cursor = min(t.Cursor, t.Buf.Len())
+	case "edit.redo":
+		t.Buf.Redo()
+		t.Cursor = min(t.Cursor, t.Buf.Len())
+	case "edit.copy":
+		a.copySelection(false)
+	case "edit.cut":
+		a.copySelection(true)
+	case "edit.paste":
+		a.pasteClipboard()
+	case "edit.selectAll":
+		t.Anchor = 0
+		t.Cursor = t.Buf.Len()
+	case "edit.find":
+		a.mode, a.input = modeFind, a.findQ
+	case "edit.replace":
+		a.mode, a.input = modeReplace, ""
+	case "edit.goToLine":
+		a.mode, a.input = modeGoto, ""
+	case "edit.toggleLineComment":
+		t.Comment()
+	case "cursor.wordLeft":
+		t.WordMove(-1, false)
+	case "cursor.wordRight":
+		t.WordMove(1, false)
+	case "cursor.selectWordLeft":
+		t.WordMove(-1, true)
+	case "cursor.selectWordRight":
+		t.WordMove(1, true)
+	case "view.explorer":
+		a.explorer.Open = !a.explorer.Open
+		a.focusEx = a.explorer.Open
+	case "file.reveal":
+		a.explorer.Open, a.focusEx = true, true
+	case "terminal.open":
+		a.openTerminal()
+	case "edit.duplicateLine":
+		line, _ := t.LineCol()
+		lines := t.Lines()
+		t.Insert("\n" + lines[line])
+	case "edit.moveLineUp", "edit.moveLineDown":
+		a.moveLine(id == "edit.moveLineDown")
+	case "app.quit":
+		a.quitAsk()
+	default:
+		if strings.HasPrefix(id, "tab.activate.") {
+			n, _ := strconv.Atoi(strings.TrimPrefix(id, "tab.activate."))
+			if n >= 1 && n <= len(a.ed.Tabs) {
+				a.ed.Active = n - 1
+			}
+		}
+	}
+	a.lastEdit = time.Now()
+}
+func (a *App) moveLine(down bool) {
+	t := a.ed.Cur()
+	lines := t.Lines()
+	line, col := t.LineCol()
+	other := line - 1
+	if down {
+		other = line + 1
+	}
+	if other < 0 || other >= len(lines) {
+		return
+	}
+	lines[line], lines[other] = lines[other], lines[line]
+	s := t.Buf.String()
+	_ = t.Buf.Replace(0, len(s), strings.Join(lines, "\n"))
+	t.Cursor = t.offset(other, col)
+}
+func (a *App) closeTab(i int) {
+	if a.ed.Tabs[i].Buf.Dirty() {
+		a.ed.Active = i
+		a.mode = modeConfirmClose
+		return
+	}
+	a.ed.Close(i)
+	if len(a.ed.Tabs) == 0 {
+		a.ed.Add(NewTab())
+	}
+}
+func (a *App) quitAsk() {
+	for _, t := range a.ed.Tabs {
+		if t.Buf.Dirty() {
+			a.mode = modeConfirmQuit
+			return
+		}
+	}
+	a.quit = true
+}
+func (a *App) openTerminal() {
+	// MVP: suspende a tela e abre o shell do sistema no diretório atual.
+	a.screen.Suspend()
+	dir := a.root
+	if t := a.ed.Cur(); t.Path != "" {
+		dir = filepath.Dir(t.Path)
+	}
+	var cmd *exec.Cmd
+	if runtime.GOOS == "windows" {
+		name := "powershell.exe"
+		if p, err := exec.LookPath("pwsh.exe"); err == nil {
+			name = p
+		}
+		cmd = exec.Command(name, "-NoLogo")
+	} else {
+		sh := os.Getenv("SHELL")
+		if sh == "" {
+			sh = "/bin/sh"
+		}
+		cmd = exec.Command(sh)
+	}
+	cmd.Dir = dir
+	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
+	_ = cmd.Run()
+	a.screen.Resume()
+	a.screen.Sync()
+}
+
+func (a *App) key(e *tcell.EventKey) {
+	if a.pasting {
+		t := a.ed.Cur()
+		switch e.Key() {
+		case tcell.KeyEnter:
+			t.Insert("\n")
+		case tcell.KeyTab:
+			t.Insert("\t")
+		case tcell.KeyRune:
+			_, warn := pasteText(string(e.Rune()))
+			a.pasteWarn = a.pasteWarn || warn
+			t.Insert(string(e.Rune()))
+		default:
+			a.pasteWarn = true // controle sem rune: não inserível, avisa
+		}
+		a.lastEdit = time.Now()
+		return
+	}
+	if a.mode != modeEdit {
+		a.keyOverlay(e)
+		return
+	}
+	if a.leader {
+		a.leader = false
+		if time.Since(a.leaderAt) < 2*time.Second {
+			switch e.Rune() {
+			case 't', 'T':
+				a.exec("tab.list")
+				return
+			case 'r', 'R':
+				a.exec("tab.reopenClosed")
+				return
+			case 's', 'S':
+				a.exec("file.saveAll")
+				return
+			}
+		}
+		if e.Key() == tcell.KeyEsc {
+			return
+		}
+	}
+	t := a.ed.Cur()
+	mods := e.Modifiers()
+	ctrl := mods&tcell.ModCtrl != 0
+	alt := mods&tcell.ModAlt != 0
+	shift := mods&tcell.ModShift != 0
+	if a.focusEx {
+		switch e.Key() {
+		case tcell.KeyUp:
+			a.explorer.Move(-1)
+			return
+		case tcell.KeyDown:
+			a.explorer.Move(1)
+			return
+		case tcell.KeyEnter:
+			if p := a.explorer.Toggle(); p != "" {
+				if nt, err := OpenTab(p, 0); err == nil {
+					a.ed.Add(nt)
+					a.focusEx = false
+				} else {
+					a.ed.Msg = safety.Visible(err.Error())
+				}
+			}
+			return
+		case tcell.KeyEsc, tcell.KeyTab:
+			a.focusEx = false
+			return
+		}
+		if !(ctrl && e.Rune() == 'b') {
+			// demais atalhos seguem abaixo
+		}
+	}
+	switch e.Key() {
+	case tcell.KeyCtrlP:
+		a.exec("file.open")
+		return
+	case tcell.KeyCtrlS:
+		a.exec("file.save")
+		return
+	case tcell.KeyCtrlN:
+		a.exec("tab.new")
+		return
+	case tcell.KeyCtrlW:
+		a.exec("tab.close")
+		return
+	case tcell.KeyCtrlZ:
+		a.exec("edit.undo")
+		return
+	case tcell.KeyCtrlY:
+		a.exec("edit.redo")
+		return
+	case tcell.KeyCtrlF:
+		a.exec("edit.find")
+		return
+	case tcell.KeyCtrlH:
+		a.exec("edit.replace")
+		return
+	case tcell.KeyCtrlG:
+		a.exec("edit.goToLine")
+		return
+	case tcell.KeyCtrlQ:
+		a.exec("app.quit")
+		return
+	case tcell.KeyCtrlA:
+		a.exec("edit.selectAll")
+		return
+	case tcell.KeyCtrlB:
+		a.exec("view.explorer")
+		return
+	case tcell.KeyCtrlK:
+		a.leader, a.leaderAt = true, time.Now()
+		a.ed.Msg = "Ctrl+K: T abas · R reabrir · S salvar tudo · Esc cancela"
+		return
+	case tcell.KeyF1:
+		a.exec("palette.commands")
+		return
+	case tcell.KeyCtrlUnderscore: // Ctrl+/ em muitos terminais
+		a.exec("edit.toggleLineComment")
+		return
+	case tcell.KeyPgUp:
+		if ctrl {
+			a.ed.Next(-1)
+		} else {
+			t.Move(-20, 0, shift)
+		}
+		return
+	case tcell.KeyPgDn:
+		if ctrl {
+			a.ed.Next(1)
+		} else {
+			t.Move(20, 0, shift)
+		}
+		return
+	case tcell.KeyUp:
+		if alt && shift {
+			a.exec("edit.duplicateLine")
+		} else if alt {
+			a.exec("edit.moveLineUp")
+		} else {
+			t.Move(-1, 0, shift)
+		}
+		return
+	case tcell.KeyDown:
+		if alt && shift {
+			a.exec("edit.duplicateLine")
+		} else if alt {
+			a.exec("edit.moveLineDown")
+		} else {
+			t.Move(1, 0, shift)
+		}
+		return
+	case tcell.KeyLeft:
+		if ctrl {
+			t.WordMove(-1, shift)
+		} else {
+			t.Move(0, -1, shift)
+		}
+		return
+	case tcell.KeyRight:
+		if ctrl {
+			t.WordMove(1, shift)
+		} else {
+			t.Move(0, 1, shift)
+		}
+		return
+	case tcell.KeyHome:
+		line, _ := t.LineCol()
+		if t.Anchor < 0 && shift {
+			t.Anchor = t.Cursor
+		}
+		t.Cursor = t.offset(line, 0)
+		if !shift {
+			t.Anchor = -1
+		}
+		return
+	case tcell.KeyEnd:
+		line, _ := t.LineCol()
+		if t.Anchor < 0 && shift {
+			t.Anchor = t.Cursor
+		}
+		t.Cursor = t.offset(line, 1<<30)
+		if !shift {
+			t.Anchor = -1
+		}
+		return
+	case tcell.KeyEnter:
+		t.Insert("\n")
+	case tcell.KeyTab:
+		t.Insert("\t")
+	case tcell.KeyBackspace2:
+		t.Backspace()
+	case tcell.KeyDelete:
+		t.Delete()
+	case tcell.KeyEsc:
+		t.Anchor = -1
+	case tcell.KeyRune:
+		r := e.Rune()
+		if ctrl && r == '`' {
+			a.exec("terminal.open")
+			return
+		}
+		if alt && r >= '1' && r <= '9' {
+			a.exec(fmt.Sprintf("tab.activate.%d", r-'0'))
+			return
+		}
+		if ctrl {
+			switch r {
+			case 'c':
+				a.exec("edit.copy")
+			case 'x':
+				a.exec("edit.cut")
+			case 'v':
+				a.exec("edit.paste")
+			case '/':
+				a.exec("edit.toggleLineComment")
+			}
+			return
+		}
+		t.Insert(string(r))
+	}
+	a.lastEdit = time.Now()
+}
+func (a *App) keyOverlay(e *tcell.EventKey) {
+	if a.mode == modeConfirmSave {
+		a.confirmSaveKey(e.Rune())
+		return
+	}
+	if a.mode == modeRecovery {
+		a.keyRecovery(e)
+		return
+	}
+	switch a.mode {
+	case modeConfirmClose, modeConfirmQuit:
+		switch e.Rune() {
+		case 's', 'S':
+			a.save(a.ed.Cur())
+			if a.mode == modeConfirmClose {
+				a.ed.Close(a.ed.Active)
+				if len(a.ed.Tabs) == 0 {
+					a.ed.Add(NewTab())
+				}
+			} else {
+				a.quit = true
+			}
+			a.mode = modeEdit
+		case 'd', 'D':
+			if a.mode == modeConfirmClose {
+				a.ed.Close(a.ed.Active)
+				if len(a.ed.Tabs) == 0 {
+					a.ed.Add(NewTab())
+				}
+			} else {
+				a.quit = true
+			}
+			a.mode = modeEdit
+		default:
+			a.mode = modeEdit
+		}
+		return
+	}
+	switch e.Key() {
+	case tcell.KeyEsc:
+		a.mode = modeEdit
+	case tcell.KeyUp:
+		if a.sel > 0 {
+			a.sel--
+		}
+	case tcell.KeyDown:
+		if a.sel < len(a.items)-1 {
+			a.sel++
+		}
+	case tcell.KeyBackspace2:
+		if a.input != "" {
+			_, sz := utf8.DecodeLastRuneInString(a.input)
+			a.input = a.input[:len(a.input)-sz]
+			a.sel = 0
+			a.refreshItems()
+		}
+	case tcell.KeyEnter:
+		a.confirmOverlay()
+	case tcell.KeyRune:
+		a.input += string(e.Rune())
+		a.sel = 0
+		if a.mode == modePalette || a.mode == modeFiles {
+			if a.mode == modeFiles && strings.HasPrefix(a.input, ">") {
+				a.mode = modePalette
+				a.input = strings.TrimPrefix(a.input, ">")
+			}
+			a.refreshItems()
+		}
+	}
+}
+func (a *App) confirmOverlay() {
+	t := a.ed.Cur()
+	switch a.mode {
+	case modePalette:
+		a.mode = modeEdit
+		if a.sel < len(a.items) {
+			a.exec(a.items[a.sel])
+		}
+	case modeFiles:
+		a.mode = modeEdit
+		if a.sel < len(a.items) {
+			if nt, err := OpenTab(a.items[a.sel], 0); err == nil {
+				a.ed.Add(nt)
+			} else {
+				a.ed.Msg = safety.Visible(err.Error())
+			}
+		}
+	case modeFind:
+		a.findQ = a.input
+		a.mode = modeEdit
+		if !t.Find(a.findQ) {
+			a.ed.Msg = "não encontrado"
+		}
+	case modeReplace:
+		parts := strings.SplitN(a.input, "=>", 2)
+		a.mode = modeEdit
+		if len(parts) == 2 {
+			n := t.ReplaceAll(parts[0], parts[1])
+			a.ed.Msg = fmt.Sprintf("%d substituição(ões)", n)
+		} else {
+			a.ed.Msg = "use: buscar=>substituir"
+		}
+	case modeGoto:
+		n, _ := strconv.Atoi(a.input)
+		a.mode = modeEdit
+		t.GotoLine(n)
+	case modeSaveAs:
+		p := a.input
+		a.mode = modeEdit
+		if p == "" {
+			return
+		}
+		abs, _ := filepath.Abs(p)
+		doc, err := fileio.NewDocument(abs, t.Doc.Format)
+		if err != nil {
+			a.ed.Msg = safety.Visible(err.Error())
+			return
+		}
+		t.Doc, t.Path = doc, abs
+		t.Lang = string(syntax.Detect(abs, t.Buf.String()))
+		a.save(t)
+	}
+}
+
+func (a *App) mouse(e *tcell.EventMouse) {
+	x, y := e.Position()
+	btn := e.Buttons()
+	w, _ := a.screen.Size()
+	exW := 0
+	if a.explorer.Open {
+		exW = min(30, w/3)
+	}
+	if btn&tcell.WheelUp != 0 || btn&tcell.WheelDown != 0 {
+		d := 3
+		if btn&tcell.WheelUp != 0 {
+			d = -3
+		}
+		if y == 0 {
+			a.ed.Next(d / 3)
+		} else if x < exW {
+			a.explorer.Move(d / 3)
+		} else {
+			t := a.ed.Cur()
+			t.Scroll = max(0, t.Scroll+d)
+		}
+		return
+	}
+	if btn == tcell.ButtonNone {
+		return
+	}
+	if y == 0 { // abas
+		pos := exW
+		for i, t := range a.ed.Tabs {
+			label := tabLabel(t)
+			if x >= pos && x < pos+len([]rune(label)) {
+				if btn&tcell.ButtonMiddle != 0 || x == pos+len([]rune(label))-2 {
+					a.closeTab(i)
+				} else {
+					a.ed.Active = i
+				}
+				return
+			}
+			pos += len([]rune(label)) + 1
+		}
+		return
+	}
+	if x < exW && y > 0 {
+		idx := y - 1
+		if idx < len(a.explorer.Nodes) {
+			a.explorer.Sel = idx
+			a.focusEx = true
+			if e.Buttons()&tcell.Button1 != 0 {
+				if p := a.explorer.Toggle(); p != "" {
+					if nt, err := OpenTab(p, 0); err == nil {
+						a.ed.Add(nt)
+						a.focusEx = false
+					}
+				}
+			}
+		}
+		return
+	}
+	// editor
+	t := a.ed.Cur()
+	gutter := 6
+	line := t.Scroll + y - 1
+	col := max(0, x-exW-gutter)
+	if btn&tcell.Button1 != 0 {
+		if t.Anchor < 0 {
+			// clique simples posiciona; arraste (eventos seguintes) seleciona
+		}
+		newPos := t.offset(line, col)
+		if a.dragging {
+			if t.Anchor < 0 {
+				t.Anchor = t.Cursor
+			}
+			t.Cursor = newPos
+		} else {
+			t.Cursor = newPos
+			t.Anchor = -1
+			a.dragging = true
+		}
+	} else {
+		a.dragging = false
+	}
+}
