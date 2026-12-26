@@ -1,7 +1,12 @@
 # Orbe
 
-Editor de texto para terminal no Windows: abas, explorer, paleta, tema
-Dracula, atalhos VS Code. Um único `orbe.exe`, sem administrador.
+Editor de texto para terminal, para ajudar no Windows: fácil como o nano
+no Linux, com abas, explorer, Dracula e comandos do VS Code. Um único
+`orbe.exe`, sem administrador.
+
+![Orbe em uso: explorer, abas, Ctrl+P e paleta F1](docs/orbe.gif)
+
+[Captura em PNG](docs/orbe.png)
 
     orbe arquivo.py
     orbe a.py b.md:42
@@ -13,8 +18,8 @@ Mouse: clique, arraste, roda, abas.
 
 ## Instalar (sem admin)
 `install.ps1` baixa do GitHub Releases, confere SHA-256 e instala em
-`%LOCALAPPDATA%\Programs\Orbe` + PATH do usuário. Repositório ainda não
-publicado; por enquanto compile:
+`%LOCALAPPDATA%\Programs\Orbe` + PATH do usuário. Sem release ainda;
+por enquanto compile:
 
     go test ./...
     go build -o dist\orbe.exe .\cmd\orbe
