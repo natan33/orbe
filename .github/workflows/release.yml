@@ -1,0 +1,33 @@
+name: Release
+on:
+  push:
+    tags: ['v*']
+permissions:
+  contents: write
+jobs:
+  release:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - run: go vet ./...
+      - run: go test ./...
+      - name: Build Windows amd64/arm64 + SHA-256
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force dist | Out-Null
+          $env:GOOS='windows'; $env:CGO_ENABLED='0'
+          $env:GOARCH='amd64'; go build -trimpath -ldflags "-s -w -X main.version=$env:GITHUB_REF_NAME" -o dist/orbe-windows-amd64.exe ./cmd/orbe
+          $env:GOARCH='arm64'; go build -trimpath -ldflags "-s -w -X main.version=$env:GITHUB_REF_NAME" -o dist/orbe-windows-arm64.exe ./cmd/orbe
+          foreach ($f in Get-ChildItem dist/*.exe) {
+            $h=(Get-FileHash $f.FullName -Algorithm SHA256).Hash.ToLower()
+            "$h  $($f.Name)" | Set-Content -NoNewline "$($f.FullName).sha256"
+          }
+      - name: Publish release assets
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create $env:GITHUB_REF_NAME dist/orbe-windows-amd64.exe dist/orbe-windows-amd64.exe.sha256 dist/orbe-windows-arm64.exe dist/orbe-windows-arm64.exe.sha256 install.ps1 --title "Orbe $env:GITHUB_REF_NAME" --generate-notes

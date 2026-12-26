@@ -1,0 +1,22 @@
+name: CI
+on: [push, pull_request]
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - run: go vet ./...
+      - run: go test ./...
+      - if: runner.os == 'Windows'
+        run: go build -o dist/orbe.exe ./cmd/orbe
+      - if: runner.os != 'Windows'
+        run: |
+          GOOS=windows GOARCH=amd64 go build -o /tmp/orbe-amd64.exe ./cmd/orbe
+          GOOS=windows GOARCH=arm64 go build -o /tmp/orbe-arm64.exe ./cmd/orbe
