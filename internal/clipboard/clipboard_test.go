@@ -48,9 +48,34 @@ func TestFallback(t *testing.T) {
 	}
 }
 
+// OSC 52 desligado: nada vai ao terminal em nenhuma plataforma.
+// No Windows o sucesso vem da API do sistema (primary simulado aqui,
+// para o teste não sobrescrever o clipboard real de quem roda);
+// fora do Windows (primary nil) retorna ErrOSC52Disabled.
 func TestOSC52OffByDefault(t *testing.T) {
 	var b bytes.Buffer
-	if err := Set("x", &b, false); err == nil || b.Len() != 0 {
-		t.Fatalf("OSC52 deveria estar desligado: err=%v buf=%q", err, b.String())
+	called := false
+	primary := func(string) error { called = true; return nil }
+	if err := setWithPrimary("x", &b, false, primary); err != nil || !called || b.Len() != 0 {
+		t.Fatalf("Windows sem OSC52: err=%v called=%v buf=%q", err, called, b.String())
+	}
+
+	b.Reset()
+	if err := setWithPrimary("x", &b, false, nil); !errors.Is(err, ErrOSC52Disabled) || b.Len() != 0 {
+		t.Fatalf("sem API e sem OSC52: err=%v buf=%q", err, b.String())
+	}
+
+	// API do sistema falhou e OSC 52 desligado: erro da API, sem
+	// escrever sequência no terminal.
+	b.Reset()
+	apiErr := errors.New("api falhou")
+	if err := setWithPrimary("x", &b, false, func(string) error { return apiErr }); !errors.Is(err, apiErr) || b.Len() != 0 {
+		t.Fatalf("falha da API sem OSC52: err=%v buf=%q", err, b.String())
+	}
+
+	// OSC 52 opt-in continua sendo o fallback quando a API falha.
+	b.Reset()
+	if err := setWithPrimary("x", &b, true, func(string) error { return apiErr }); err != nil || b.Len() == 0 {
+		t.Fatalf("fallback OSC52 opt-in: err=%v buf=%q", err, b.String())
 	}
 }

@@ -30,6 +30,29 @@ func OSC52(w io.Writer, text string) error {
 	return err
 }
 
+// setWithPrimary é a lógica de Set separada da API do sistema para
+// teste sem tocar no clipboard real. primary nil = sem clipboard do
+// sistema nesta plataforma; nesse caso só OSC 52 opt-in grava. Com
+// OSC 52 desligado nada é escrito no terminal: no Windows o sucesso
+// vem da API do sistema, fora dele retorna ErrOSC52Disabled.
+func setWithPrimary(text string, term io.Writer, allowOSC52 bool, primary func(string) error) error {
+	if len(text) > MaxBytes {
+		return ErrTooLarge
+	}
+	if primary != nil {
+		if err := primary(text); err != nil {
+			if !allowOSC52 {
+				return err
+			}
+		} else {
+			return nil
+		}
+	} else if !allowOSC52 {
+		return ErrOSC52Disabled
+	}
+	return OSC52(term, text)
+}
+
 // SetWithFallback tenta primary e, em erro, fallback. Separado para teste.
 func SetWithFallback(text string, primary, fallback func(string) error) error {
 	if len(text) > MaxBytes {

@@ -12,13 +12,7 @@ import (
 // No Windows, a API do sistema (CF_UNICODETEXT) é o caminho principal por
 // não depender do suporte a OSC 52 do terminal; OSC 52 é o fallback.
 func Set(text string, term io.Writer, allowOSC52 bool) error {
-	if err := setWindows(text); err != nil {
-		if !allowOSC52 {
-			return err
-		}
-		return OSC52(term, text)
-	}
-	return nil
+	return setWithPrimary(text, term, allowOSC52, setWindows)
 }
 
 // Get lê CF_UNICODETEXT (só Ctrl+V explícito). Acima do teto recusa
