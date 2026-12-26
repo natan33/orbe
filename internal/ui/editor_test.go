@@ -41,6 +41,16 @@ func TestFindComment(t *testing.T) {
 		t.Fatal(n)
 	}
 }
+func TestDuplicateLine(t *testing.T) {
+	for _, cursor := range []int{0, 3, 8} { // início, meio e fim da linha
+		x := tab("print(1)\nprint(2)")
+		x.Cursor = cursor
+		x.DuplicateLine()
+		if x.Buf.String() != "print(1)\nprint(1)\nprint(2)" {
+			t.Fatalf("cursor %d: %q", cursor, x.Buf.String())
+		}
+	}
+}
 func TestTabs(t *testing.T) {
 	e := &Editor{}
 	a := tab("a")

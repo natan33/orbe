@@ -586,9 +586,7 @@ func (a *App) exec(id string) {
 	case "terminal.open":
 		a.openTerminal()
 	case "edit.duplicateLine":
-		line, _ := t.LineCol()
-		lines := t.Lines()
-		t.Insert("\n" + lines[line])
+		t.DuplicateLine()
 	case "edit.moveLineUp", "edit.moveLineDown":
 		a.moveLine(id == "edit.moveLineDown")
 	case "app.quit":

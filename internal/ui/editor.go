@@ -236,6 +236,19 @@ func (t *Tab) Delete() {
 }
 func (t *Tab) GotoLine(n int) { t.Cursor = t.offset(n-1, 0); t.Anchor = -1 }
 
+// DuplicateLine copia a linha atual para a linha de baixo, esteja o
+// cursor onde estiver nela (antes inseria na posição do cursor e
+// colava as duas linhas quando ele não estava no fim).
+func (t *Tab) DuplicateLine() {
+	line, col := t.LineCol()
+	lines := t.Lines()
+	t.Anchor = -1
+	t.Extra = nil
+	t.Cursor = t.offset(line, 1<<30) // fim da linha
+	t.Insert("\n" + lines[line])
+	t.Cursor = t.offset(line+1, col)
+}
+
 // Comment toggles // or # conforme linguagem.
 func (t *Tab) Comment() {
 	prefix := "// "

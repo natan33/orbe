@@ -11,7 +11,7 @@ sem runtime e sem precisar de administrador. Você abre um arquivo direto
 do PowerShell, do CMD ou do terminal Linux, edita com abas e atalhos
 familiares, salva e sai — sem abrir uma IDE pesada para uma edição rápida.
 
-![Orbe em uso: explorer, abas, Ctrl+P e paleta F1](docs/orbe.gif)
+![Orbe editando de verdade: explorer Ctrl+B, abas e mouse, Ctrl+P, paleta F1, busca no projeto, multicursor Ctrl+D, duplicar e comentar linha, salvar Ctrl+S](docs/orbe.gif)
 
 [Captura em PNG](docs/orbe.png) · [Manual completo](docs/MANUAL.md)
 
