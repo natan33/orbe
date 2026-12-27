@@ -34,7 +34,7 @@ type Snapshot struct {
 }
 
 func (s *Snapshot) note(field string, err error) {
-	s.Notes = append(s.Notes, fmt.Sprintf("indisponível: %s (%v)", field, err))
+	s.Notes = append(s.Notes, fmt.Sprintf("indisponivel: %s (%v)", field, err))
 }
 
 // Collect lê o estado atual. Erro só se nem o básico der; o resto é nota.
@@ -66,7 +66,7 @@ func gib(b uint64) string { return fmt.Sprintf("%.1f GiB", float64(b)/(1<<30)) }
 // safety.Visible (anti-injeção de terminal).
 func Format(s Snapshot, withProcesses bool) string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "orbe-admin status — %s (%s/%s)\n", safety.Visible(s.Hostname), s.OS, s.Arch)
+	fmt.Fprintf(&b, "orbe-admin status - %s (%s/%s)\n", safety.Visible(s.Hostname), s.OS, s.Arch)
 	if s.Uptime > 0 {
 		fmt.Fprintf(&b, "uptime: %s\n", s.Uptime.Round(time.Minute))
 	}
@@ -87,7 +87,7 @@ func Format(s Snapshot, withProcesses bool) string {
 	}
 	if withProcesses {
 		fmt.Fprintf(&b, "\nprocessos (%d, somente leitura, sem argumentos):\n", len(s.Processes))
-		fmt.Fprintln(&b, "PID\tPPID\tESTADO\tUSUÁRIO\tNOME")
+		fmt.Fprintln(&b, "PID\tPPID\tESTADO\tUSUARIO\tNOME")
 		for i, p := range s.Processes {
 			if i >= maxProcessLines {
 				fmt.Fprintf(&b, "... e mais %d\n", len(s.Processes)-maxProcessLines)

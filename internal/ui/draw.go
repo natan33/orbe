@@ -11,7 +11,7 @@ import (
 
 func tabLabel(t *Tab) string {
 	dot := ""
-	if t.Buf.Dirty() {
+	if t.Dirty() {
 		dot = "●"
 	}
 	return fmt.Sprintf(" %s %s%s × ", Icon(t.Title(), false), safety.Visible(t.Title()), dot)
@@ -186,8 +186,10 @@ func (a *App) drawStatus(exW, w, h int) {
 	if t.ExtChanged {
 		left = "⚠ mudou fora  " + left
 	}
-	if t.Doc != nil && t.Doc.Format.AssumedWindows1252 {
-		left = "⚠ Windows-1252 assumido  " + left
+	if t.Doc != nil && t.Doc.Format.RoundTripMismatch {
+		left = "⚠ encoding somente leitura (roundtrip) — F1 reabrir/converter  " + left
+	} else if t.Doc != nil && t.Doc.Format.AssumedWindows1252 {
+		left = "⚠ Windows-1252 assumido (confirmar ao salvar)  " + left
 	}
 	right := fmt.Sprintf("Ln %d, Col %d  %s  %s  %s ", line+1, col+1, t.Lang, t.Encoding, t.EOL)
 	if syntax.Disabled(t.Buf.Len()) {
@@ -210,7 +212,7 @@ func (a *App) drawOverlay(w, h int) {
 		modeConfirmQuit:  "Sair sem salvar? [S]alvar tudo [D]escartar [Esc] cancelar",
 		modeRecovery:     "Recuperação: [C]omparar [R]estaurar [D]escartar [Esc] depois",
 		modeConfirmOpen:  "Abrir fora da pasta/UNC? [S]im [Esc] não",
-		modeConfirmSave:  "Confirmar: mudou=[S]obrescrever [R]ecarregar · leitura/hardlink=[S]im · encoding=[U]TF-8 · Esc cancela",
+		modeConfirmSave:  "Confirmar: mudou=[S]obrescrever [R]ecarregar · leitura/hardlink=[S]im · assumido=[C]onfirmar · sem representação=[U]TF-8 · reabrir=[D]escartar edições · Esc cancela",
 		modeDiff:         "Diff versão anterior × atual (↑↓ rola · Esc fecha)",
 	}
 	bw := min(70, w-4)

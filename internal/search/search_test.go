@@ -39,3 +39,23 @@ func TestGitignoreESearch(t *testing.T) {
 		t.Fatalf("esperava 2 resultados: %+v", res)
 	}
 }
+
+func TestSearchLegacyAndUTF16(t *testing.T) {
+	root := t.TempDir()
+	// Shift_JIS sem BOM: こんにちは
+	if err := os.WriteFile(filepath.Join(root, "sj.txt"),
+		[]byte{0x82, 0xB1, 0x82, 0xF1, 0x82, 0xC9, 0x82, 0xBF, 0x82, 0xCD, '\n'}, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	// UTF-16LE com BOM: "orbe"
+	if err := os.WriteFile(filepath.Join(root, "u16.txt"),
+		[]byte{0xFF, 0xFE, 'o', 0, 'r', 0, 'b', 0, 'e', 0, '\n', 0}, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if res := Search(root, "こんにちは", 10); len(res) != 1 || res[0].Path != "sj.txt" {
+		t.Errorf("busca Shift_JIS = %+v", res)
+	}
+	if res := Search(root, "orbe", 10); len(res) != 1 || res[0].Path != "u16.txt" {
+		t.Errorf("busca UTF-16 = %+v", res)
+	}
+}

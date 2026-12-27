@@ -36,7 +36,7 @@ func TestDoctorLocalizaSemExecutar(t *testing.T) {
 		t.Fatal("node não devia existir")
 	}
 	out := rep.Format()
-	if !strings.Contains(out, "não encontrado") || !strings.Contains(out, "nada foi executado") {
+	if !strings.Contains(out, "nao encontrado") || !strings.Contains(out, "nada foi executado") {
 		t.Fatal(out)
 	}
 }
@@ -83,5 +83,15 @@ func TestDoctorWindowsExtensoes(t *testing.T) {
 	}
 	if !strings.HasSuffix(byName["go"].Found, "go.bat") {
 		t.Fatalf("go windows: %+v", byName["go"])
+	}
+}
+
+func TestFormatASCII(t *testing.T) {
+	out := Report{Root: "/tmp/proj", Tools: []Tool{{Name: "go"}},
+		Warnings: []string{"PATH vazio"}}.Format()
+	for _, r := range out {
+		if r > 127 {
+			t.Fatalf("saida do doctor nao-ASCII %q em:\n%s", r, out)
+		}
 	}
 }

@@ -133,14 +133,14 @@ func within(root, p, goos string) bool {
 
 func pathWarnings(dirs []string, goos string) []string {
 	if len(dirs) == 0 {
-		return []string{"PATH vazio: nenhuma ferramenta será encontrada"}
+		return []string{"PATH vazio: nenhuma ferramenta sera encontrada"}
 	}
 	var warns []string
 	seen := map[string]bool{}
 	for _, dir := range dirs {
 		switch {
 		case dir == "":
-			warns = append(warns, "PATH tem entrada vazia (equivale à pasta atual em alguns sistemas)")
+			warns = append(warns, "PATH tem entrada vazia (equivale a pasta atual em alguns sistemas)")
 		case !filepath.IsAbs(dir):
 			warns = append(warns, "PATH tem entrada relativa (ignorada): "+dir)
 		default:
@@ -164,28 +164,28 @@ func pathWarnings(dirs []string, goos string) []string {
 // safety.Visible (texto externo nunca vai cru ao terminal).
 func (r Report) Format() string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "orbe doctor — projeto: %s\n", safety.Visible(r.Root))
-	b.WriteString("(somente leitura: nada foi executado; versão não consultada)\n\n")
+	fmt.Fprintf(&b, "orbe doctor - projeto: %s\n", safety.Visible(r.Root))
+	b.WriteString("(somente leitura: nada foi executado; versao nao consultada)\n\n")
 	for _, t := range r.Tools {
 		if t.Found == "" {
-			fmt.Fprintf(&b, "✗ %-8s não encontrado no PATH\n", t.Name)
+			fmt.Fprintf(&b, "[x] %-8s nao encontrado no PATH\n", t.Name)
 			continue
 		}
-		fmt.Fprintf(&b, "✓ %-8s %s\n", t.Name, safety.Visible(t.Found))
+		fmt.Fprintf(&b, "[ok] %-8s %s\n", t.Name, safety.Visible(t.Found))
 		if t.Inside {
-			b.WriteString("  ⚠ dentro do projeto: pode ser shim/venv local, não a instalação do sistema\n")
+			b.WriteString("  [!] dentro do projeto: pode ser shim/venv local, nao a instalacao do sistema\n")
 		}
 		if len(t.All) > 1 {
-			fmt.Fprintf(&b, "  (%d instalações no PATH; vale a primeira)\n", len(t.All))
+			fmt.Fprintf(&b, "  (%d instalacoes no PATH; vale a primeira)\n", len(t.All))
 			for _, extra := range t.All[1:] {
-				fmt.Fprintf(&b, "    também: %s\n", safety.Visible(extra))
+				fmt.Fprintf(&b, "    tambem: %s\n", safety.Visible(extra))
 			}
 		}
 	}
 	if len(r.Warnings) > 0 {
 		b.WriteString("\nAvisos de PATH:\n")
 		for _, w := range r.Warnings {
-			fmt.Fprintf(&b, "  ⚠ %s\n", safety.Visible(w))
+			fmt.Fprintf(&b, "  [!] %s\n", safety.Visible(w))
 		}
 	}
 	return b.String()

@@ -157,13 +157,29 @@ confiáveis. Abrir um arquivo nunca executa nada.
   original automaticamente. Apagar ao salvar ou descartar; expirar em 30 dias.
 
 ## 8. Arquivos
-- Ler UTF-8, UTF-8 com BOM, UTF-16 LE/BE com BOM e Windows-1252.
-- Sem BOM e sem UTF-8 válido: assumir Windows-1252 e avisar no rodapé.
-- Gravar no encoding original. Caractere sem representação: perguntar antes.
+- Detectar por BOM: UTF-8, UTF-16 LE/BE e UTF-32 LE/BE (UTF-32 antes
+  de UTF-16: o BOM LE de UTF-32 começa com o de UTF-16). Sem BOM:
+  UTF-8 válido é UTF-8; o resto é assumido Windows-1252.
+- Windows-1252 assumido é somente leitura para gravar: salvar pede
+  confirmação explícita (Shift_JIS/GBK/EUC sem BOM caem no assumido e
+  gravar na interpretação errada danificaria o arquivo).
+- Roundtrip conferido na abertura: se decode->encode não devolve os
+  bytes originais, o arquivo fica somente leitura até reabrir com
+  outro encoding ou converter explicitamente.
+- F1: "Reabrir com encoding: X" (UTF-8/BOM, UTF-16/32 LE/BE,
+  Windows-1252, ISO-8859-1, Shift_JIS, GBK, EUC-JP, EUC-KR; legados
+  via `golang.org/x/text`, já dependência indireta) relê do disco —
+  com edição pendente, pergunta antes de descartar. "Converter
+  encoding para: X" troca o encoding de gravação e só grava ao salvar.
+- Gravar no encoding original, preservando BOM e fim de linha.
+  Caractere sem representação: perguntar antes, nunca substituir em
+  silêncio. Salvar sem edição e sem conversão não regrava o arquivo.
 - CRLF uniforme vira LF no buffer e volta a CRLF ao salvar.
   Fins de linha mistos são preservados como estão.
 - Preservar a presença ou ausência da quebra final.
-- Binários (byte NUL, fora de UTF-16): recusar.
+- Recarga externa, diff, recovery e busca usam o mesmo encoding da
+  aba/arquivo (busca tenta legados sem BOM só para leitura).
+- Binários (byte NUL, fora de UTF-16/32): recusar.
 - Gravação e recuperação: ver 7.8 e 7.9.
 
 ## 9. Linguagens

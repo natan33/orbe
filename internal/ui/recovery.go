@@ -81,7 +81,8 @@ func (a *App) keyRecovery(e *tcell.EventKey) {
 			return
 		}
 		disk := ""
-		if doc, err := fileio.Load(entry.OriginalPath); err == nil {
+		// Comparar no mesmo encoding da recuperação.
+		if doc, err := fileio.LoadWithEncoding(entry.OriginalPath, full.Format.Encoding); err == nil {
 			disk = doc.Text
 		} else if !os.IsNotExist(err) {
 			a.ed.Msg = safety.Visible(err.Error())
@@ -112,6 +113,11 @@ func (a *App) restoreRecovery(entry fileio.RecoveryEntry) {
 	if i := a.ed.Find(probe); i >= 0 {
 		t := a.ed.Tabs[i]
 		_ = t.Buf.Replace(0, t.Buf.Len(), full.Text)
+		if t.Doc != nil {
+			t.Doc.Format = full.Format // mesmo encoding da recuperação
+		}
+		t.Encoding, t.EOL = full.Format.Encoding.String(), full.Format.LineEnding.String()
+		t.FormatDirty = true
 		t.RecoveryID = entry.ID
 		t.Cursor, t.Anchor = 0, -1
 		a.ed.Active = i
@@ -125,6 +131,11 @@ func (a *App) restoreRecovery(entry fileio.RecoveryEntry) {
 				Lang: string(syntax.Detect(entry.OriginalPath, full.Text))}
 		}
 		_ = t.Buf.Replace(0, t.Buf.Len(), full.Text)
+		if t.Doc != nil {
+			t.Doc.Format = full.Format
+		}
+		t.Encoding, t.EOL = full.Format.Encoding.String(), full.Format.LineEnding.String()
+		t.FormatDirty = true
 		t.RecoveryID = entry.ID
 		t.Cursor, t.Anchor = 0, -1
 		a.ed.Add(t)

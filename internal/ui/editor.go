@@ -12,24 +12,28 @@ import (
 )
 
 type Tab struct {
-	Path       string
-	Buf        *buffer.Buffer
-	Cursor     int // byte offset
-	Anchor     int // -1 sem seleção
-	Scroll     int // primeira linha visível
-	HScroll    int
-	Encoding   string
-	EOL        string
-	Lang       string
-	Sensitive  bool
-	Doc        *fileio.Document
-	RecoveryID string
-	ExtChanged bool   // mudou fora com edição local pendente
-	PrevText   string // versão anterior à recarga externa (só memória)
-	HasPrev    bool
-	Extra      []cursorSel
-	extWarned  string
+	Path        string
+	Buf         *buffer.Buffer
+	Cursor      int // byte offset
+	Anchor      int // -1 sem seleção
+	Scroll      int // primeira linha visível
+	HScroll     int
+	Encoding    string
+	EOL         string
+	Lang        string
+	Sensitive   bool
+	Doc         *fileio.Document
+	RecoveryID  string
+	ExtChanged  bool   // mudou fora com edição local pendente
+	FormatDirty bool   // encoding convertido, ainda não gravado
+	PrevText    string // versão anterior à recarga externa (só memória)
+	HasPrev     bool
+	Extra       []cursorSel
+	extWarned   string
 }
+
+// Dirty: edição de texto ou conversão de encoding pendente.
+func (t *Tab) Dirty() bool { return t.FormatDirty || t.Buf.Dirty() }
 
 func (t *Tab) Title() string {
 	if t.Path == "" {

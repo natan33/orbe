@@ -31,7 +31,7 @@ func main() {
 			fmt.Println("orbe", version)
 			return
 		case "--help", "-h":
-			fmt.Println("uso: orbe [arquivo[:linha] ...] | orbe doctor [pasta]\n  Ctrl+P arquivos · F1 paleta · Ctrl+B explorer · Ctrl+` terminal · Ctrl+Q sair")
+			fmt.Println("uso: orbe [arquivo[:linha] ...] | orbe doctor [pasta]\n  Ctrl+P arquivos | F1 paleta | Ctrl+B explorer | Ctrl+` terminal | Ctrl+Q sair")
 			return
 		}
 		p, line := arg, 0

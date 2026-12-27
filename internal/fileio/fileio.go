@@ -21,6 +21,11 @@ var (
 	ErrHardlink        = errors.New("fileio: substituição atômica separaria os hardlinks")
 	ErrChangedOnDisk   = errors.New("fileio: arquivo mudou no disco desde a abertura")
 	ErrSensitive       = errors.New("fileio: arquivo sensível sem cópia de recuperação")
+	// ErrAssumedEncoding: Windows-1252 assumido sem confirmação do usuário.
+	ErrAssumedEncoding = errors.New("fileio: encoding assumido sem confirmação")
+	// ErrEncodingReadOnly: roundtrip decode->encode não devolve os bytes
+	// originais; gravar destruiria o que o buffer não representa.
+	ErrEncodingReadOnly = errors.New("fileio: encoding somente leitura (roundtrip não confere)")
 )
 
 // UnrepresentableError indica um caractere do buffer sem representação no
@@ -56,6 +61,9 @@ type Options struct {
 	// ou apareceu no disco desde a abertura (ou se SaveAs aponta para um
 	// arquivo existente).
 	AllowChanged bool
+	// ConfirmAssumedEncoding confirma que o Windows-1252 assumido na
+	// abertura está certo e libera a gravação nele.
+	ConfirmAssumedEncoding bool
 }
 
 // Document é um arquivo aberto: texto do buffer, formato original e a
@@ -73,6 +81,10 @@ type Document struct {
 
 	info   os.FileInfo // identidade na abertura/última gravação
 	exists bool
+	// loadedText/loadedFormat: estado na abertura/última gravação, para
+	// salvar sem edição (e sem conversão) não regravar o arquivo.
+	loadedText   string
+	loadedFormat Format
 }
 
 // NewDocument cria o documento de uma aba nova, ainda sem arquivo. Se o
@@ -95,7 +107,14 @@ func NewDocument(path string, format Format) (*Document, error) {
 // identidade dele. Dispositivo, ADS e binário são recusados. UNC não é
 // recusado aqui: confirmar UNC de origem que não seja digitação do usuário
 // (safety.IsUNC) é papel de quem chama, que sabe a origem do caminho.
-func Load(path string) (*Document, error) {
+func Load(path string) (*Document, error) { return load(path, nil) }
+
+// LoadWithEncoding abre forçando o encoding (reabrir com encoding).
+func LoadWithEncoding(path string, enc Encoding) (*Document, error) {
+	return load(path, &enc)
+}
+
+func load(path string, forced *Encoding) (*Document, error) {
 	if err := safety.CheckPath(path); err != nil {
 		return nil, err
 	}
@@ -119,7 +138,13 @@ func Load(path string) (*Document, error) {
 	if err != nil {
 		return nil, err
 	}
-	text, format, err := Decode(data)
+	var text string
+	var format Format
+	if forced != nil {
+		text, format, err = DecodeAs(data, *forced)
+	} else {
+		text, format, err = Decode(data)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -143,7 +168,21 @@ func Load(path string) (*Document, error) {
 		HardLinks:    hardLinkCount(resolved, info),
 		info:         info,
 		exists:       true,
+		loadedText:   text,
+		loadedFormat: format,
 	}, nil
+}
+
+// ConvertEncoding troca o encoding de gravação por decisão explícita do
+// usuário (comando converter): limpa assumido/somente-leitura e o próximo
+// Save grava mesmo sem edição de texto, porque o formato mudou. Não
+// grava nada por si só. BOM/EOL: o BOM segue o novo encoding; o fim de
+// linha é preservado.
+func (d *Document) ConvertEncoding(enc Encoding) {
+	d.Format.Encoding = enc
+	d.Format.AssumedWindows1252 = false
+	d.Format.EncodingReadOnly = false
+	d.Format.RoundTripMismatch = false
 }
 
 // Save grava text no caminho do documento, no encoding e fim de linha
@@ -180,6 +219,20 @@ func (d *Document) saveTo(path, text string, opts Options) error {
 	if sameAsLoaded && !opts.AllowChanged &&
 		(info.Size() != d.info.Size() || !info.ModTime().Equal(d.info.ModTime())) {
 		return ErrChangedOnDisk
+	}
+	// Sem edição e sem conversão, não regravar: nem mtime muda. (Com
+	// AllowChanged confirmado pelo usuário, sobrescrever é decisão dele.)
+	sameTarget := exists && d.exists && (sameAsLoaded || path == d.Path)
+	if sameTarget && !opts.AllowChanged && text == d.loadedText &&
+		d.Format.Encoding == d.loadedFormat.Encoding &&
+		d.Format.LineEnding == d.loadedFormat.LineEnding {
+		return nil
+	}
+	if d.Format.RoundTripMismatch {
+		return ErrEncodingReadOnly
+	}
+	if d.Format.AssumedWindows1252 && !opts.ConfirmAssumedEncoding {
+		return ErrAssumedEncoding
 	}
 	if exists && isReadOnly(info) && !opts.AllowReadOnly {
 		return ErrReadOnly
@@ -227,6 +280,10 @@ func (d *Document) saveTo(path, text string, opts Options) error {
 	d.Text = text
 	d.Format.FinalNewline = hasFinalNewline(text)
 	d.Format.AssumedWindows1252 = false // agora o encoding é o gravado
+	d.Format.EncodingReadOnly = false
+	d.Format.RoundTripMismatch = false
+	d.loadedText = text
+	d.loadedFormat = d.Format
 	d.Sensitive = safety.IsSensitive(path) || safety.IsSensitive(resolved)
 	d.ReadOnly = isReadOnly(newInfo)
 	d.IsSymlink = linkInfo.Mode()&os.ModeSymlink != 0

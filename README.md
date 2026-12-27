@@ -186,10 +186,13 @@ arquivo e configuração de projeto como dados não confiáveis:
 - **Gravação atômica**: salvar nunca deixa arquivo pela metade; em caso
   de falha, o original e o seu texto são mantidos. Arquivo somente
   leitura, hardlink e mudança externa pedem confirmação antes de gravar.
-- **Encoding preservado**: UTF-8 (com/sem BOM), UTF-16 LE/BE e
-  Windows-1252 são detectados e mantidos ao salvar, junto com CRLF/LF e
-  a quebra de linha final. Abrir e salvar sem editar devolve os mesmos
-  bytes.
+- **Encoding sem danificar**: UTF-8 (com/sem BOM), UTF-16/32 LE/BE
+  (por BOM) são detectados e mantidos ao salvar, junto com CRLF/LF e a
+  quebra de linha final. Sem BOM e UTF-8 inválido, assume Windows-1252
+  mas só grava após você confirmar; se decode->encode não devolver os
+  bytes originais, o arquivo fica somente leitura. F1 tem "Reabrir com
+  encoding" (ISO-8859-1, Shift_JIS, GBK, EUC-JP, EUC-KR etc.) e
+  "Converter encoding". Salvar sem editar não regrava o arquivo.
 - **Arquivos sensíveis** (`.env`, chaves, credenciais): aviso no rodapé,
   sem cópia de recuperação e fora da busca nos arquivos.
 - **Sem injeção de escape**: sequências de escape, caracteres bidi

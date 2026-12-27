@@ -89,6 +89,9 @@ type recoveryFile struct {
 	Encoding     Encoding   `json:"encoding"`
 	LineEnding   LineEnding `json:"line_ending"`
 	FinalNewline bool       `json:"final_newline"`
+	Assumed      bool       `json:"assumed_windows1252,omitempty"`
+	EncReadOnly  bool       `json:"encoding_read_only,omitempty"`
+	Mismatch     bool       `json:"roundtrip_mismatch,omitempty"`
 	Text         string     `json:"text"`
 }
 
@@ -131,6 +134,9 @@ func (s *RecoveryStore) Write(originalPath, text string, format Format, opts Rec
 		Encoding:     format.Encoding,
 		LineEnding:   format.LineEnding,
 		FinalNewline: format.FinalNewline,
+		Assumed:      format.AssumedWindows1252,
+		EncReadOnly:  format.EncodingReadOnly,
+		Mismatch:     format.RoundTripMismatch,
 		Text:         text,
 	})
 	if err != nil {
@@ -297,9 +303,12 @@ func readRecoveryFile(path string) (*RecoveryEntry, error) {
 		OriginalPath: stored.OriginalPath,
 		SavedAt:      stored.SavedAt,
 		Format: Format{
-			Encoding:     stored.Encoding,
-			LineEnding:   stored.LineEnding,
-			FinalNewline: stored.FinalNewline,
+			Encoding:           stored.Encoding,
+			LineEnding:         stored.LineEnding,
+			FinalNewline:       stored.FinalNewline,
+			AssumedWindows1252: stored.Assumed,
+			EncodingReadOnly:   stored.EncReadOnly,
+			RoundTripMismatch:  stored.Mismatch,
 		},
 		Text: stored.Text,
 	}, nil

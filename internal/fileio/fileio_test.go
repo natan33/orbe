@@ -18,43 +18,43 @@ type sample struct {
 }
 
 var samples = []sample{
-	{"vazio", nil, "", Format{EncodingUTF8, LineEndingNone, false, false}},
+	{"vazio", nil, "", Format{EncodingUTF8, LineEndingNone, false, false, false, false}},
 	{"ascii lf", []byte("ola\nmundo\n"), "ola\nmundo\n",
-		Format{EncodingUTF8, LineEndingLF, true, false}},
+		Format{EncodingUTF8, LineEndingLF, true, false, false, false}},
 	{"sem quebra final", []byte("ola"), "ola",
-		Format{EncodingUTF8, LineEndingNone, false, false}},
+		Format{EncodingUTF8, LineEndingNone, false, false, false, false}},
 	{"crlf uniforme", []byte("ola\r\nmundo\r\n"), "ola\nmundo\n",
-		Format{EncodingUTF8, LineEndingCRLF, true, false}},
+		Format{EncodingUTF8, LineEndingCRLF, true, false, false, false}},
 	{"crlf sem quebra final", []byte("ola\r\nmundo"), "ola\nmundo",
-		Format{EncodingUTF8, LineEndingCRLF, false, false}},
+		Format{EncodingUTF8, LineEndingCRLF, false, false, false, false}},
 	{"misto", []byte("a\r\nb\nc"), "a\r\nb\nc",
-		Format{EncodingUTF8, LineEndingMixed, false, false}},
+		Format{EncodingUTF8, LineEndingMixed, false, false, false, false}},
 	{"misto com quebra final", []byte("a\nb\r\n"), "a\nb\r\n",
-		Format{EncodingUTF8, LineEndingMixed, true, false}},
+		Format{EncodingUTF8, LineEndingMixed, true, false, false, false}},
 	{"cr solto", []byte("a\rb\r"), "a\rb\r",
-		Format{EncodingUTF8, LineEndingMixed, true, false}},
+		Format{EncodingUTF8, LineEndingMixed, true, false, false, false}},
 	{"utf8 acentos e emoji", []byte("ação 🙂\n"), "ação 🙂\n",
-		Format{EncodingUTF8, LineEndingLF, true, false}},
+		Format{EncodingUTF8, LineEndingLF, true, false, false, false}},
 	{"utf8 bom", []byte("\xef\xbb\xbfa\xc3\xa7\xc3\xa3o\n"), "ação\n",
-		Format{EncodingUTF8BOM, LineEndingLF, true, false}},
+		Format{EncodingUTF8BOM, LineEndingLF, true, false, false, false}},
 	{"utf8 só bom", []byte{0xEF, 0xBB, 0xBF}, "",
-		Format{EncodingUTF8BOM, LineEndingNone, false, false}},
+		Format{EncodingUTF8BOM, LineEndingNone, false, false, false, false}},
 	{"utf16le crlf", []byte{
 		0xFF, 0xFE, 'a', 0, 0xE7, 0, 0xE3, 0, 'o', 0, '\r', 0, '\n', 0,
-	}, "ação\n", Format{EncodingUTF16LE, LineEndingCRLF, true, false}},
+	}, "ação\n", Format{EncodingUTF16LE, LineEndingCRLF, true, false, false, false}},
 	{"utf16be emoji", []byte{
 		0xFE, 0xFF, 0, 0xE9, 0xD8, 0x3D, 0xDE, 0x42, 0, '\n',
-	}, "é🙂\n", Format{EncodingUTF16BE, LineEndingLF, true, false}},
+	}, "é🙂\n", Format{EncodingUTF16BE, LineEndingLF, true, false, false, false}},
 	{"utf16le só bom", []byte{0xFF, 0xFE}, "",
-		Format{EncodingUTF16LE, LineEndingNone, false, false}},
+		Format{EncodingUTF16LE, LineEndingNone, false, false, false, false}},
 	{"utf16be só bom", []byte{0xFE, 0xFF}, "",
-		Format{EncodingUTF16BE, LineEndingNone, false, false}},
+		Format{EncodingUTF16BE, LineEndingNone, false, false, false, false}},
 	{"windows-1252", []byte{'a', 0xE7, 0xE3, 'o', ' ', 0x80, '\r', '\n'},
-		"ação €\n", Format{EncodingWindows1252, LineEndingCRLF, true, true}},
+		"ação €\n", Format{EncodingWindows1252, LineEndingCRLF, true, true, true, false}},
 	{"windows-1252 indefinido", []byte{'a', 0x81, 'b', '\n'}, "a\u0081b\n",
-		Format{EncodingWindows1252, LineEndingLF, true, true}},
+		Format{EncodingWindows1252, LineEndingLF, true, true, true, false}},
 	{"windows-1252 aspas", []byte{0x93, 'o', 'i', 0x94, '\n'}, "“oi”\n",
-		Format{EncodingWindows1252, LineEndingLF, true, true}},
+		Format{EncodingWindows1252, LineEndingLF, true, true, true, false}},
 }
 
 func TestDecodeEncodeRoundTrip(t *testing.T) {
@@ -87,7 +87,6 @@ func TestDecodeBinaryAndInvalid(t *testing.T) {
 		{0xFF, 0xFE, 'a', 0, 0, 0}, // NUL como caractere em UTF-16
 		{0xEF, 0xBB, 0xBF, 'a', 0}, // NUL após BOM UTF-8
 		{'a', 0, 'b', 0},           // UTF-16 sem BOM: NUL, binário
-		{0xFF, 0xFE, 0, 0, 'a', 0}, // UTF-32 LE disfarçado
 	}
 	for _, data := range binary {
 		if _, _, err := Decode(data); !errors.Is(err, ErrBinary) {
@@ -95,10 +94,12 @@ func TestDecodeBinaryAndInvalid(t *testing.T) {
 		}
 	}
 	invalid := [][]byte{
-		{0xEF, 0xBB, 0xBF, 0xE7, 0xE3},   // BOM UTF-8, resto inválido
-		{0xFF, 0xFE, 'a'},                // UTF-16 ímpar
-		{0xFF, 0xFE, 0x3D, 0xD8, 'a', 0}, // surrogate alto sem par
-		{0xFE, 0xFF, 0xDE, 0x42},         // surrogate baixo sozinho
+		{0xEF, 0xBB, 0xBF, 0xE7, 0xE3},    // BOM UTF-8, resto inválido
+		{0xFF, 0xFE, 'a'},                 // UTF-16 ímpar
+		{0xFF, 0xFE, 0x3D, 0xD8, 'a', 0},  // surrogate alto sem par
+		{0xFE, 0xFF, 0xDE, 0x42},          // surrogate baixo sozinho
+		{0xFF, 0xFE, 0, 0, 'a', 0},        // UTF-32 LE truncado
+		{0, 0, 0xFE, 0xFF, 0, 0x11, 0, 0}, // UTF-32 BE code point > U+10FFFF
 	}
 	for _, data := range invalid {
 		if _, _, err := Decode(data); !errors.Is(err, ErrInvalidEncoding) {
@@ -168,8 +169,10 @@ func TestLoadSaveIdenticalBytes(t *testing.T) {
 			if !bytes.Equal(back, s.data) {
 				t.Errorf("bytes após salvar = %q, want idênticos a %q", back, s.data)
 			}
-			// Segunda gravação seguida também funciona (identidade nova).
-			if err := doc.Save(doc.Text+"x", Options{}); err != nil {
+			// Segunda gravação seguida também funciona (identidade nova);
+			// assumido exige a confirmação explícita.
+			opts := Options{ConfirmAssumedEncoding: doc.Format.AssumedWindows1252}
+			if err := doc.Save(doc.Text+"x", opts); err != nil {
 				t.Errorf("segundo Save: %v", err)
 			}
 		})

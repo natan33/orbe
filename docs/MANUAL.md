@@ -105,12 +105,21 @@ nunca é lida: pasta aberta é sempre restrita (Workspace Trust por omissão).
 
 ## Arquivos, encodings e segurança
 
-- UTF-8 (com/sem BOM), UTF-16 LE/BE e Windows-1252 são detectados e
+- UTF-8 (com/sem BOM) e UTF-16/32 LE/BE (por BOM) são detectados e
   preservados ao salvar; CRLF/LF e quebra final também. Abrir e salvar
-  sem editar devolve os mesmos bytes.
-- Sem BOM e UTF-8 inválido: assume Windows-1252 e avisa no rodapé.
-  Caractere sem representação no encoding original: pergunta antes de
-  salvar como UTF-8.
+  sem editar não regrava o arquivo (nem o horário muda).
+- Sem BOM e UTF-8 inválido: assume Windows-1252, avisa no rodapé e só
+  grava depois que você confirmar ([C] na hora de salvar) — um arquivo
+  Shift_JIS/GBK sem BOM cairia nessa interpretação errada. Se a
+  conversão de volta não devolver os bytes originais, o arquivo fica
+  somente leitura.
+- F1 → "Reabrir com encoding: ..." relê o arquivo como ISO-8859-1,
+  Shift_JIS, GBK, EUC-JP, EUC-KR, Windows-1252, UTF-8/BOM ou
+  UTF-16/32 (com edição pendente, pergunta antes de descartar).
+  F1 → "Converter encoding para: ..." troca o encoding de gravação;
+  só grava quando você salvar, preservando o fim de linha.
+- Caractere sem representação no encoding original: pergunta antes de
+  salvar como UTF-8; nunca substitui em silêncio.
 - Gravação atômica: falha não deixa arquivo pela metade. Somente
   leitura, hardlink e mudança externa pedem confirmação antes de gravar.
 - Arquivo mudado por outro programa/agente de IA enquanto aberto: o

@@ -56,6 +56,14 @@ confirmação antes de qualquer ação destrutiva.
   recurso ainda: o gargalo medido é o highlight (Chroma) e as cópias
   de string ao abrir/digitar em arquivo grande.
 
+- **Encoding sem danificar** (com o Claude): UTF-32 por BOM antes de
+  UTF-16; Windows-1252 assumido somente leitura até confirmar;
+  roundtrip decode->encode conferido (mismatch = somente leitura);
+  salvar sem editar não regrava; F1 reabrir com encoding
+  (ISO-8859-1/Shift_JIS/GBK/EUC-JP/EUC-KR via x/text) e converter
+  encoding; recarga/diff/recovery/busca no mesmo encoding; saída de
+  `doctor`/`orbe-admin` só ASCII (sem caixinhas no console Windows).
+
 ## Próximo (ordem sugerida)
 
 1. **Teste em Windows real** (clipboard, ReplaceFileW, junctions,

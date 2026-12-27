@@ -3,12 +3,12 @@
 package search
 
 import (
-	"bytes"
 	"os"
 	"path"
 	"path/filepath"
 	"strings"
 
+	"orbe/internal/fileio"
 	"orbe/internal/safety"
 )
 
@@ -173,10 +173,14 @@ func Search(root, query string, limit int) []Result {
 			continue
 		}
 		data, err := os.ReadFile(full)
-		if err != nil || bytes.IndexByte(data, 0) >= 0 {
+		if err != nil {
 			continue
 		}
-		for i, line := range strings.Split(string(data), "\n") {
+		text := decodeForSearch(data, q)
+		if text == "" {
+			continue
+		}
+		for i, line := range strings.Split(text, "\n") {
 			if strings.Contains(strings.ToLower(line), q) {
 				out = append(out, Result{Path: rel, Line: i + 1, Text: strings.TrimSpace(strings.TrimSuffix(line, "\r"))})
 				if len(out) >= limit {
@@ -186,4 +190,28 @@ func Search(root, query string, limit int) []Result {
 		}
 	}
 	return out
+}
+
+// decodeForSearch decodifica no encoding detectado (UTF-16/32 com BOM,
+// UTF-8, Windows-1252). Se caiu no assumido e a busca não aparece, tenta
+// os legados sem BOM (Shift_JIS, GBK, EUC-JP/KR, ISO-8859-1): busca é
+// leitura, então interpretar para achar não danifica o arquivo.
+func decodeForSearch(data []byte, lowerQuery string) string {
+	text, format, err := fileio.Decode(data)
+	if err != nil {
+		return ""
+	}
+	if !format.AssumedWindows1252 || strings.Contains(strings.ToLower(text), lowerQuery) {
+		return text
+	}
+	for _, enc := range []fileio.Encoding{
+		fileio.EncodingShiftJIS, fileio.EncodingGBK, fileio.EncodingEUCJP,
+		fileio.EncodingEUCKR, fileio.EncodingISO88591,
+	} {
+		if alt, _, err := fileio.DecodeAs(data, enc); err == nil &&
+			strings.Contains(strings.ToLower(alt), lowerQuery) {
+			return alt
+		}
+	}
+	return text
 }

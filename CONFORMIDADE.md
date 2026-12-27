@@ -61,9 +61,12 @@ num Windows real ainda.
 
 | Item | Estado | Evidência / lacuna |
 |---|---|---|
-| UTF-8, BOM, UTF-16 LE/BE, Windows-1252 | Sim | round-trip testado |
-| Sem BOM/UTF-8 inválido assume 1252 e avisa | Sim | aviso rodapé |
+| UTF-8, BOM, UTF-16/32 LE/BE, Windows-1252 | Sim | round-trip testado, UTF-32 antes de UTF-16 |
+| Sem BOM/UTF-8 inválido assume 1252 e avisa | Sim | aviso rodapé; somente leitura até confirmar |
+| Roundtrip mismatch = somente leitura | Sim | `TestRoundTripMismatchReadOnly`, fuzz Decode |
+| Reabrir/converter encoding (ISO-8859-1, Shift_JIS, GBK, EUC-JP/KR) | Sim | F1, pergunta com edição pendente; x/text |
 | Encoding original, sem representação pergunta | Parcial | UI confirma UTF-8; mudança externa sobrescrever/recarregar; readonly/hardlink confirma |
+| Salvar sem editar não regrava | Sim | `TestSaveWithoutEditDoesNotRewrite` (mtime intacto) |
 | CRLF uniforme ↔ LF, mistos preservados | Sim | testes de line endings |
 | Quebra final preservada | Sim | round-trip |
 | Binário NUL recusado | Sim | testes |

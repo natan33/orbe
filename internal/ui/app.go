@@ -85,11 +85,25 @@ type App struct {
 	pendKind  string
 	pendPath  string
 	pendLine  int
+	pendEnc   fileio.Encoding
 	keys      map[string]string
 }
 
-func OpenTab(path string, line int) (*Tab, error) {
-	doc, err := fileio.Load(path)
+func OpenTab(path string, line int) (*Tab, error) { return openTab(path, line, nil) }
+
+// OpenTabWithEncoding abre forçando o encoding (reabrir com encoding).
+func OpenTabWithEncoding(path string, line int, enc fileio.Encoding) (*Tab, error) {
+	return openTab(path, line, &enc)
+}
+
+func openTab(path string, line int, enc *fileio.Encoding) (*Tab, error) {
+	var doc *fileio.Document
+	var err error
+	if enc != nil {
+		doc, err = fileio.LoadWithEncoding(path, *enc)
+	} else {
+		doc, err = fileio.Load(path)
+	}
 	if err != nil {
 		if os.IsNotExist(err) {
 			doc, err = fileio.NewDocument(path, fileio.Format{})
@@ -116,6 +130,25 @@ func NewTab() *Tab {
 	b, _ := buffer.New("")
 	doc, _ := fileio.NewDocument("", fileio.Format{})
 	return &Tab{Buf: b, Anchor: -1, Doc: doc, Encoding: "UTF-8", EOL: "LF", Lang: "Texto"}
+}
+
+// reloadTab recarrega do disco no MESMO encoding da aba (mudança
+// externa não troca a interpretação). Assumido continua assumido:
+// recarregar não confirma encoding.
+func reloadTab(t *Tab) (*Tab, error) {
+	if t.Doc == nil {
+		return OpenTab(t.Path, 0)
+	}
+	nt, err := OpenTabWithEncoding(t.Path, 0, t.Doc.Format.Encoding)
+	if err != nil {
+		return nil, err
+	}
+	if t.Doc.Format.AssumedWindows1252 {
+		nt.Doc.Format.AssumedWindows1252 = true
+		nt.Doc.Format.EncodingReadOnly = true
+	}
+	nt.FormatDirty = t.FormatDirty
+	return nt, nil
 }
 
 func Run(paths []string, lines []int) error {
@@ -290,12 +323,12 @@ func (a *App) checkExternal() {
 			continue
 		}
 		t.extWarned = key
-		if t.Buf.Dirty() {
+		if t.Dirty() {
 			t.ExtChanged = true
 			a.ed.Msg = "⚠ " + safety.Visible(t.Title()) + " mudou fora; suas edições mantidas (salvar pergunta)"
 			continue
 		}
-		if nt, err := OpenTab(t.Path, 0); err == nil {
+		if nt, err := reloadTab(t); err == nil {
 			nt.Cursor = min(t.Cursor, nt.Buf.Len())
 			nt.Scroll = t.Scroll
 			kept := nt.stashPrevFrom(t)
@@ -352,7 +385,7 @@ func (a *App) maybeRecovery() {
 		return
 	}
 	for _, t := range a.ed.Tabs {
-		if t.Buf.Dirty() && !t.Sensitive && t.Path != "" {
+		if t.Dirty() && !t.Sensitive && t.Path != "" {
 			id, err := a.recovery.Write(t.Path, t.Buf.String(), t.Doc.Format, fileio.RecoveryOptions{ID: t.RecoveryID})
 			if err == nil {
 				t.RecoveryID = id
@@ -381,6 +414,12 @@ func (a *App) saveOpts(t *Tab, opts fileio.Options) {
 		case errors.Is(err, fileio.ErrHardlink) && !opts.AllowHardlinkBreak:
 			a.pendTab, a.pendOpts, a.pendKind = t, opts, "hardlink"
 			a.mode = modeConfirmSave
+		case errors.Is(err, fileio.ErrAssumedEncoding) && !opts.ConfirmAssumedEncoding:
+			a.pendTab, a.pendOpts, a.pendKind = t, opts, "assumed"
+			a.mode = modeConfirmSave
+			a.ed.Msg = "Windows-1252 assumido: [C]onfirmar e salvar, ou F1 reabrir com outro encoding"
+		case errors.Is(err, fileio.ErrEncodingReadOnly):
+			a.ed.Msg = "encoding somente leitura (roundtrip não confere): F1 reabrir com encoding ou converter"
 		case errors.Is(err, fileio.ErrUnrepresentable):
 			a.pendTab, a.pendOpts, a.pendKind = t, opts, "encoding"
 			a.mode = modeConfirmSave
@@ -390,6 +429,7 @@ func (a *App) saveOpts(t *Tab, opts fileio.Options) {
 		return
 	}
 	t.Buf.MarkSaved()
+	t.FormatDirty = false
 	t.ExtChanged, t.extWarned = false, ""
 	t.Encoding, t.EOL = t.Doc.Format.Encoding.String(), t.Doc.Format.LineEnding.String()
 	if a.recovery != nil && t.RecoveryID != "" {
@@ -411,7 +451,7 @@ func (a *App) confirmSaveKey(r rune) {
 			opts.AllowChanged = true
 			a.saveOpts(t, opts)
 		} else if r == 'r' || r == 'R' { // recarregar do disco
-			if nt, err := OpenTab(t.Path, 0); err == nil {
+			if nt, err := reloadTab(t); err == nil {
 				kept := nt.stashPrevFrom(t)
 				for i, x := range a.ed.Tabs {
 					if x == t {
@@ -438,9 +478,19 @@ func (a *App) confirmSaveKey(r rune) {
 			a.saveOpts(t, opts)
 		}
 	case "encoding":
-		if r == 'u' || r == 'U' { // salvar como UTF-8
-			t.Doc.Format.Encoding = fileio.EncodingUTF8
+		if r == 'u' || r == 'U' { // salvar como UTF-8 (conversão explícita)
+			t.Doc.ConvertEncoding(fileio.EncodingUTF8)
+			t.FormatDirty = true
 			a.saveOpts(t, opts)
+		}
+	case "assumed":
+		if r == 'c' || r == 'C' {
+			opts.ConfirmAssumedEncoding = true
+			a.saveOpts(t, opts)
+		}
+	case "reopen-encoding":
+		if r == 'd' || r == 'D' { // descartar edições e reabrir
+			a.reopenEncoding(t, a.pendEnc)
 		}
 	}
 	a.pendTab = nil
@@ -448,14 +498,14 @@ func (a *App) confirmSaveKey(r rune) {
 
 func (a *App) saveAll() {
 	for _, t := range a.ed.Tabs {
-		if t.Buf.Dirty() && t.Path != "" {
+		if t.Dirty() && t.Path != "" {
 			a.save(t)
 		}
 	}
 }
 
 func extraCommands() []command.Command {
-	return []command.Command{
+	cmds := []command.Command{
 		{ID: "file.saveAll", Title: "Salvar tudo", Shortcut: "Ctrl+K S"},
 		{ID: "view.explorer", Title: "Mostrar/ocultar explorer", Shortcut: "Ctrl+B"},
 		{ID: "terminal.open", Title: "Terminal: abrir PowerShell", Shortcut: "Ctrl+`"},
@@ -470,6 +520,44 @@ func extraCommands() []command.Command {
 		{ID: "edit.addNextOccurrence", Title: "Multicursor: próxima ocorrência", Shortcut: "Ctrl+D"},
 		{ID: "file.diffPrevious", Title: "Diff: versão anterior × atual (mudança externa)"},
 		{ID: "file.restorePrevious", Title: "Voltar à versão anterior (mudança externa)"},
+	}
+	for _, enc := range fileio.AllEncodings() {
+		cmds = append(cmds,
+			command.Command{ID: fmt.Sprintf("file.reopenEncoding.%d", int(enc)),
+				Title: "Reabrir com encoding: " + enc.String()},
+			command.Command{ID: fmt.Sprintf("file.convertEncoding.%d", int(enc)),
+				Title: "Converter encoding para: " + enc.String() + " (grava ao salvar)"})
+	}
+	return cmds
+}
+
+// reopenEncoding relê o arquivo do disco interpretando no encoding
+// escolhido. Edições pendentes já foram confirmadas por quem chama.
+func (a *App) reopenEncoding(t *Tab, enc fileio.Encoding) {
+	if t.Path == "" {
+		a.ed.Msg = "aba sem arquivo: nada para reabrir"
+		return
+	}
+	nt, err := OpenTabWithEncoding(t.Path, 0, enc)
+	if err != nil {
+		a.ed.Msg = "reabrir como " + enc.String() + ": " + safety.Visible(err.Error())
+		return
+	}
+	nt.Cursor = min(t.Cursor, nt.Buf.Len())
+	nt.Scroll = t.Scroll
+	kept := nt.stashPrevFrom(t)
+	for i, x := range a.ed.Tabs {
+		if x == t {
+			a.ed.Tabs[i] = nt
+			a.ed.Active = i
+		}
+	}
+	a.ed.Msg = "reaberto como " + enc.String()
+	if nt.Doc.Format.RoundTripMismatch {
+		a.ed.Msg += " (somente leitura: roundtrip não confere)"
+	}
+	if kept {
+		a.ed.Msg += " · F1: diff/voltar à versão anterior"
 	}
 }
 
@@ -606,7 +694,7 @@ func (a *App) exec(id string) {
 		a.closeTab(a.ed.Active)
 	case "tab.closeOthers":
 		for i := len(a.ed.Tabs) - 1; i >= 0; i-- {
-			if i != a.ed.Active && !a.ed.Tabs[i].Buf.Dirty() {
+			if i != a.ed.Active && !a.ed.Tabs[i].Dirty() {
 				a.ed.Close(i)
 			}
 		}
@@ -689,7 +777,22 @@ func (a *App) exec(id string) {
 	case "app.quit":
 		a.quitAsk()
 	default:
-		if strings.HasPrefix(id, "tab.activate.") {
+		if strings.HasPrefix(id, "file.reopenEncoding.") || strings.HasPrefix(id, "file.convertEncoding.") {
+			n, _ := strconv.Atoi(id[strings.LastIndex(id, ".")+1:])
+			enc := fileio.Encoding(n)
+			if strings.HasPrefix(id, "file.convertEncoding.") {
+				t.Doc.ConvertEncoding(enc)
+				t.FormatDirty = true
+				t.Encoding = enc.String()
+				a.ed.Msg = "encoding convertido para " + enc.String() + " (grava ao salvar; EOL preservado)"
+			} else if t.Dirty() {
+				a.pendTab, a.pendKind, a.pendEnc = t, "reopen-encoding", enc
+				a.mode = modeConfirmSave
+				a.ed.Msg = "reabrir como " + enc.String() + " descarta edições: [D]escartar · Esc cancela"
+			} else {
+				a.reopenEncoding(t, enc)
+			}
+		} else if strings.HasPrefix(id, "tab.activate.") {
 			n, _ := strconv.Atoi(strings.TrimPrefix(id, "tab.activate."))
 			if n >= 1 && n <= len(a.ed.Tabs) {
 				a.ed.Active = n - 1
@@ -715,7 +818,7 @@ func (a *App) moveLine(down bool) {
 	t.Cursor = t.offset(other, col)
 }
 func (a *App) closeTab(i int) {
-	if a.ed.Tabs[i].Buf.Dirty() {
+	if a.ed.Tabs[i].Dirty() {
 		a.ed.Active = i
 		a.mode = modeConfirmClose
 		return
@@ -727,7 +830,7 @@ func (a *App) closeTab(i int) {
 }
 func (a *App) quitAsk() {
 	for _, t := range a.ed.Tabs {
-		if t.Buf.Dirty() {
+		if t.Dirty() {
 			a.mode = modeConfirmQuit
 			return
 		}

@@ -31,7 +31,7 @@ func TestIndisponivelViraNotaNaoErro(t *testing.T) {
 	s := Snapshot{OS: "linux", Arch: "amd64"}
 	s.note("processos", errors.New("permission denied"))
 	out := Format(s, false)
-	if !strings.Contains(out, "indisponível: processos (permission denied)") {
+	if !strings.Contains(out, "indisponivel: processos (permission denied)") {
 		t.Fatalf("nota de indisponível ausente:\n%s", out)
 	}
 }
@@ -48,6 +48,17 @@ func TestCollectNaoFalhaInteiro(t *testing.T) {
 	for _, p := range s.Processes {
 		if strings.Contains(p.Name, " ") && strings.Contains(p.Name, "=") {
 			t.Fatalf("nome de processo parece linha de comando/env: %q", p.Name)
+		}
+	}
+}
+
+func TestFormatASCII(t *testing.T) {
+	s := Snapshot{Hostname: "pc", OS: "windows", Arch: "amd64"}
+	s.note("processos", errors.New("permission denied"))
+	out := Format(s, true)
+	for _, r := range out {
+		if r > 127 {
+			t.Fatalf("saida do admin nao-ASCII %q em:\n%s", r, out)
 		}
 	}
 }
