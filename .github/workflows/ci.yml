@@ -14,9 +14,19 @@ jobs:
           go-version-file: go.mod
       - run: go vet ./...
       - run: go test ./...
+      - name: editor não depende do admin (ADMIN_SPEC.md)
+        shell: bash
+        run: |
+          if go list -deps ./cmd/orbe | grep -q '^orbe/internal/admin$'; then
+            echo 'cmd/orbe não pode importar internal/admin' >&2; exit 1
+          fi
       - if: runner.os == 'Windows'
-        run: go build -o dist/orbe.exe ./cmd/orbe
+        run: |
+          go build -o dist/orbe.exe ./cmd/orbe
+          go build -o dist/orbe-admin.exe ./cmd/orbe-admin
       - if: runner.os != 'Windows'
         run: |
           GOOS=windows GOARCH=amd64 go build -o /tmp/orbe-amd64.exe ./cmd/orbe
           GOOS=windows GOARCH=arm64 go build -o /tmp/orbe-arm64.exe ./cmd/orbe
+          GOOS=windows GOARCH=amd64 go build -o /tmp/orbe-admin-amd64.exe ./cmd/orbe-admin
+          GOOS=windows GOARCH=arm64 go build -o /tmp/orbe-admin-arm64.exe ./cmd/orbe-admin
