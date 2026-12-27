@@ -9,6 +9,7 @@ package doctor
 import (
 	"fmt"
 	"os"
+	"path"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -50,7 +51,8 @@ func check(root, pathEnv, pathExt, goos string) Report {
 	for _, name := range toolNames {
 		tool := Tool{Name: name}
 		for _, dir := range dirs {
-			if dir == "" || !filepath.IsAbs(dir) {
+			dir = strings.Trim(strings.TrimSpace(dir), `"`)
+			if dir == "" || !isAbsFor(dir, goos) {
 				continue // entrada vazia/relativa: não resolver (risco)
 			}
 			for _, ext := range exts {
@@ -58,7 +60,7 @@ func check(root, pathEnv, pathExt, goos string) Report {
 				if isExecutable(p, goos) {
 					dup := false
 					for _, seen := range tool.All {
-						if seen == p {
+						if normalizeDirKey(seen, goos) == normalizeDirKey(p, goos) {
 							dup = true
 						}
 					}
@@ -120,15 +122,47 @@ func isExecutable(p, goos string) bool {
 	return info.Mode().Perm()&0o111 != 0
 }
 
-func within(root, p, goos string) bool {
-	rel, err := filepath.Rel(root, p)
-	if err != nil {
-		return false
+// normalizeSlash troca separadores do Windows por "/" e colapsa
+// separadores orfaos/repetidos (ex.: assets\\img, assets//img),
+// preservando o prefixo UNC (//servidor/pasta).
+func normalizeSlash(p string) string {
+	p = strings.ReplaceAll(p, "\\", "/")
+	unc := strings.HasPrefix(p, "//")
+	cleaned := path.Clean(p)
+	if unc && !strings.HasPrefix(cleaned, "//") {
+		cleaned = "/" + cleaned
+	}
+	return cleaned
+}
+
+// normalizeDirKey e a chave de comparacao de uma entrada do PATH:
+// separadores normalizados, sem barra final, caixa ignorada no Windows.
+// Assim C:/tools/assets\\img e c:\\tools\\assets/img sao a mesma pasta.
+func normalizeDirKey(dir, goos string) string {
+	key := normalizeSlash(strings.Trim(strings.TrimSpace(dir), `"`))
+	if goos == "windows" {
+		key = strings.ToLower(key)
+	}
+	return key
+}
+
+func isAbsFor(p, goos string) bool {
+	if filepath.IsAbs(p) {
+		return true // absoluto no host (testes simulam o outro sistema)
 	}
 	if goos == "windows" {
-		rel = strings.ToLower(rel)
+		q := normalizeSlash(p)
+		return strings.HasPrefix(q, "//") ||
+			(len(q) >= 3 && q[1] == ':' && q[2] == '/' &&
+				((q[0] >= 'a' && q[0] <= 'z') || (q[0] >= 'A' && q[0] <= 'Z')))
 	}
-	return rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
+	return strings.HasPrefix(p, "/")
+}
+
+func within(root, p, goos string) bool {
+	r := normalizeDirKey(root, goos)
+	q := normalizeDirKey(p, goos)
+	return q == r || strings.HasPrefix(q, strings.TrimSuffix(r, "/")+"/")
 }
 
 func pathWarnings(dirs []string, goos string) []string {
@@ -141,13 +175,10 @@ func pathWarnings(dirs []string, goos string) []string {
 		switch {
 		case dir == "":
 			warns = append(warns, "PATH tem entrada vazia (equivale a pasta atual em alguns sistemas)")
-		case !filepath.IsAbs(dir):
-			warns = append(warns, "PATH tem entrada relativa (ignorada): "+dir)
+		case !isAbsFor(dir, goos):
+			warns = append(warns, "PATH tem entrada relativa (ignorada): "+normalizeSlash(dir))
 		default:
-			key := dir
-			if goos == "windows" {
-				key = strings.ToLower(key)
-			}
+			key := normalizeDirKey(dir, goos)
 			if seen[key] {
 				warns = append(warns, "PATH tem entrada duplicada: "+dir)
 			}

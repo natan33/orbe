@@ -3,9 +3,28 @@ package doctor
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
+
+// hostCheck roda o doctor como o sistema do host: no Windows o PATH
+// separa com ";" e executavel tem extensao; simular "linux" num host
+// Windows quebrava nos ":" de C:\\... (CI windows-latest).
+func hostCheck(root string, dirs ...string) Report {
+	ext := ""
+	if runtime.GOOS == "windows" {
+		ext = ".EXE"
+	}
+	return check(root, strings.Join(dirs, string(os.PathListSeparator)), ext, runtime.GOOS)
+}
+
+func hostExeName(name string) string {
+	if runtime.GOOS == "windows" {
+		return name + ".exe"
+	}
+	return name
+}
 
 func fakeExe(t *testing.T, dir, name string) string {
 	t.Helper()
@@ -22,9 +41,9 @@ func fakeExe(t *testing.T, dir, name string) string {
 func TestDoctorLocalizaSemExecutar(t *testing.T) {
 	root := t.TempDir()
 	bin := t.TempDir()
-	py := fakeExe(t, bin, "python3")
-	fakeExe(t, bin, "git")
-	rep := check(root, bin, "", "linux")
+	py := fakeExe(t, bin, hostExeName("python3"))
+	fakeExe(t, bin, hostExeName("git"))
+	rep := hostCheck(root, bin)
 	byName := map[string]Tool{}
 	for _, tool := range rep.Tools {
 		byName[tool.Name] = tool
@@ -43,11 +62,10 @@ func TestDoctorLocalizaSemExecutar(t *testing.T) {
 
 func TestDoctorDentroDoProjetoEAvisosPath(t *testing.T) {
 	root := t.TempDir()
-	local := fakeExe(t, filepath.Join(root, ".venv", "bin"), "python")
+	local := fakeExe(t, filepath.Join(root, ".venv", "bin"), hostExeName("python"))
 	sys := t.TempDir()
-	fakeExe(t, sys, "python")
-	pathEnv := strings.Join([]string{filepath.Join(root, ".venv", "bin"), "", "relativo", sys, sys, filepath.Join(root, "sumiu")}, ":")
-	rep := check(root, pathEnv, "", "linux")
+	fakeExe(t, sys, hostExeName("python"))
+	rep := hostCheck(root, filepath.Join(root, ".venv", "bin"), "", "relativo", sys, sys, filepath.Join(root, "sumiu"))
 	var py Tool
 	for _, tool := range rep.Tools {
 		if tool.Name == "python" {
@@ -93,5 +111,39 @@ func TestFormatASCII(t *testing.T) {
 		if r > 127 {
 			t.Fatalf("saida do doctor nao-ASCII %q em:\n%s", r, out)
 		}
+	}
+}
+
+func TestNormalizeSlashOrfaos(t *testing.T) {
+	cases := map[string]string{
+		`assets\img`:           "assets/img",
+		`assets\\img`:          "assets/img",
+		"assets//img/":         "assets/img",
+		`C:\tools\assets\img\`: "C:/tools/assets/img",
+		`\\servidor\pasta\img`: "//servidor/pasta/img",
+	}
+	for in, want := range cases {
+		if got := normalizeSlash(in); got != want {
+			t.Errorf("normalizeSlash(%q) = %q, want %q", in, got, want)
+		}
+	}
+	if normalizeDirKey(`C:\Tools\assets\img`, "windows") != normalizeDirKey("c:/tools/assets/img/", "windows") {
+		t.Fatal("chave duplicada com separadores mistos nao normalizou")
+	}
+	if !within(`C:\proj`, `c:/proj/assets\img/python.exe`, "windows") {
+		t.Fatal("within com separadores mistos falhou")
+	}
+	if within(`C:\proj`, `C:\projeto\python.exe`, "windows") {
+		t.Fatal("within aceitou prefixo parcial")
+	}
+	// Entrada relativa com separador orfao avisa normalizada.
+	joined := strings.Join(pathWarnings([]string{`assets\img`}, "windows"), "\n")
+	if !strings.Contains(joined, "relativa (ignorada): assets/img") {
+		t.Fatalf("aviso relativo nao normalizado: %s", joined)
+	}
+	// Duplicada so por separador/caixa conta como duplicada.
+	joined = strings.Join(pathWarnings([]string{`C:\tools\assets\img`, "c:/tools/assets/img"}, "windows"), "\n")
+	if !strings.Contains(joined, "duplicada") {
+		t.Fatalf("duplicada por separador nao detectada: %s", joined)
 	}
 }
