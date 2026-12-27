@@ -163,6 +163,9 @@ orbe --help           ajuda rápida
 | Terminal (suspende o Orbe, abre o shell) | Ctrl+` |
 | Sair | Ctrl+Q ou Ctrl+K Q |
 
+Ctrl+S salva sempre: o Orbe desliga o controle de fluxo (XON/XOFF) do
+terminal enquanto está aberto e restaura ao sair; F2 é só alternativa.
+
 Tudo funciona só com teclado, e os atalhos são **remapeáveis** na
 configuração do usuário (`keybindings`), caso o seu terminal intercepte
 algum deles. Detalhes e exemplo de configuração no

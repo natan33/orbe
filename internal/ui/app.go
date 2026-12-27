@@ -88,6 +88,7 @@ type App struct {
 	pendEnc   fileio.Encoding
 	elevated  bool
 	keys      map[string]string
+	flow      *flowGuard
 }
 
 func OpenTab(path string, line int) (*Tab, error) { return openTab(path, line, nil) }
@@ -179,13 +180,28 @@ func Run(paths []string, lines []int) error {
 	defer scr.Fini()
 	scr.EnableMouse()
 	scr.EnablePaste()
-	a := &App{ed: ed, explorer: NewExplorer(root), screen: scr, root: root, lastEdit: time.Now(), cfg: config.Load(), elevated: processElevated()}
+	// Ctrl+S salva sempre: desliga XON/XOFF (Unix) ou o processed
+	// input (Windows) enquanto o Orbe está aberto e restaura o modo
+	// capturado ao sair (defer roda antes do Fini). Se o terminal não
+	// permitir, avisa e F2 continua salvando.
+	flow, flowErr := disableFlowControl()
+	if flow != nil {
+		defer flow.Restore()
+	}
+	a := &App{ed: ed, explorer: NewExplorer(root), screen: scr, root: root, lastEdit: time.Now(), cfg: config.Load(), elevated: processElevated(), flow: flow}
+	if flowErr != nil {
+		ed.Msg = "Ctrl+S pode ser consumido pelo terminal; F2 salva"
+	}
 	a.keys = remappedKeys(a.cfg.Keybindings)
 	for _, t := range ed.Tabs {
 		a.recordRecent(t)
 	}
 	if !a.cfg.IsTrusted(root) {
-		ed.Msg = "pasta não confiável (restrito) · F1: Confiar nesta pasta"
+		msg := "pasta não confiável (restrito) · F1: Confiar nesta pasta"
+		if ed.Msg != "" {
+			msg += " · " + ed.Msg
+		}
+		ed.Msg = msg
 	}
 	if dir, err := fileio.DefaultRecoveryDir(); err == nil {
 		a.recovery, _ = fileio.NewRecoveryStore(dir)
@@ -851,6 +867,9 @@ func (a *App) quitAsk() {
 }
 func (a *App) openTerminal() {
 	// MVP: suspende a tela e abre o shell do sistema no diretório atual.
+	// Restaura o controle de fluxo para o shell e desliga de novo ao
+	// voltar, para Ctrl+S continuar salvando no editor.
+	_ = a.flow.Restore()
 	a.screen.Suspend()
 	dir := a.root
 	if t := a.ed.Cur(); t.Path != "" {
@@ -874,6 +893,7 @@ func (a *App) openTerminal() {
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
 	_ = cmd.Run()
 	a.screen.Resume()
+	_ = a.flow.Disable()
 	a.screen.Sync()
 }
 
@@ -993,7 +1013,7 @@ func (a *App) key(e *tcell.EventKey) {
 		a.exec("palette.commands")
 		return
 	case tcell.KeyF2:
-		// Salvar sem Ctrl+S, para terminal/SSH com XON/XOFF ligado.
+		// Alternativa ao Ctrl+S padrão.
 		if id, ok := fallbackKeyCommand(e); ok {
 			a.exec(id)
 		}

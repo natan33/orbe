@@ -188,10 +188,10 @@ permissão aparece como `indisponível`. Veja [ADMIN_SPEC.md](../ADMIN_SPEC.md).
 - **`orbe` não é reconhecido:** abra um terminal novo (PATH do usuário
   só vale para processos novos) ou rode o caminho completo do `.exe`.
 - **Atalho não funciona:** o Windows Terminal pode interceptar; confira
-  nas configurações dele ou remapeie em `keybindings`. Se Ctrl+S
-  congela a tela (XON/XOFF do terminal/SSH: Ctrl+S pausa, Ctrl+Q
-  retoma), use F2 para salvar e Ctrl+K Q para sair, ou desligue o
-  controle de fluxo (`stty -ixon` no Unix/SSH).
+  nas configurações dele ou remapeie em `keybindings`. Ctrl+S salva
+  sempre: o Orbe desliga o controle de fluxo (XON/XOFF) do terminal
+  enquanto está aberto e restaura ao sair. Se mesmo assim o emulador
+  interceptar antes, F2 salva e Ctrl+K Q sai.
 - **Ícones estranhos:** são glyphs de texto; sem fonte Nerd Font podem
   aparecer como caixas. O editor continua utilizável.
 - **Arquivo mudou no disco:** escolha sobrescrever só se tiver certeza;

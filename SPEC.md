@@ -51,11 +51,14 @@ Referência: fluidez do OpenCode, atalhos do VS Code. Tudo funciona só com tecl
 Diferença intencional do OpenCode: lá Ctrl+P abre a paleta; aqui abre arquivos,
 como no VS Code. Atalhos são remapeáveis e testados nos três ambientes, pois o
 terminal pode interceptar alguns. Depois de Ctrl+K, o rodapé lista as opções;
-Esc ou 2 s cancelam. Ctrl+S/Ctrl+Q são XOFF/XON: terminal ou SSH com
-controle de fluxo ligado pode consumi-los antes do Orbe (a tela congela
-até o Ctrl+Q). Alternativas sem eles: F2 salva, Ctrl+K S salva tudo,
-Ctrl+K Q sai e F1 abre a paleta; ou desligue o fluxo (`stty -ixon` no
-Unix/SSH) e remapeie em `keybindings`.
+Esc ou 2 s cancelam. Ctrl+S salva sempre (é o padrão): ao abrir, o
+Orbe desliga o controle de fluxo do terminal dele — IXON/IXOFF no
+Unix, `ENABLE_PROCESSED_INPUT` no console do Windows — para
+Ctrl+S/Ctrl+Q chegarem como atalhos em vez de XOFF/XON pausarem a
+tela, e restaura o modo capturado ao sair e ao suspender para o
+shell (Ctrl+`). Se o terminal não permitir o ajuste, o rodapé avisa.
+F2 também salva, Ctrl+K S salva tudo e Ctrl+K Q sai, como alternativas
+para emulador que intercepte o atalho antes do Orbe.
 
 ### 5.1 Paleta e fuzzy
 - Mesma caixa para comandos e arquivos; mostra o atalho de cada comando.
