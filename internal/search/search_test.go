@@ -1,6 +1,7 @@
 package search
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"testing"
@@ -60,5 +61,13 @@ func TestSearchLegacyAndUTF16(t *testing.T) {
 	}
 	if res := Search(root, "orbe", 10); len(res) != 1 || res[0].Path != "u16.txt" {
 		t.Errorf("busca UTF-16 = %+v", res)
+	}
+}
+
+func TestListFilesContextCancelled(t *testing.T) {
+	ctx, stop := context.WithCancel(context.Background())
+	stop()
+	if got := ListFilesContext(ctx, t.TempDir()); len(got) != 0 {
+		t.Fatalf("cancelado devolveu %v", got)
 	}
 }

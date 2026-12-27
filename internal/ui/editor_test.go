@@ -202,3 +202,47 @@ func TestAutoindent(t *testing.T) {
 		t.Fatalf("sem indent: %q", w.Buf.String())
 	}
 }
+
+func TestSelectWordAndLine(t *testing.T) {
+	x := tab("nome = usuario\nprint(nome)")
+	x.SelectWordAt(8)
+	if x.Selected() != "usuario" {
+		t.Fatalf("palavra=%q", x.Selected())
+	}
+	x.SelectLineAt(8)
+	if x.Selected() != "nome = usuario" {
+		t.Fatalf("linha=%q", x.Selected())
+	}
+}
+
+func TestCommentMultilineHTMLCSSPython(t *testing.T) {
+	x := tab("<p>a</p>\n<p>b</p>")
+	x.Lang = "HTML"
+	x.Anchor, x.Cursor = 0, x.Buf.Len()
+	x.Comment()
+	if x.Buf.String() != "<!-- <p>a</p> -->\n<!-- <p>b</p> -->" {
+		t.Fatal(x.Buf.String())
+	}
+	x.Comment()
+	if x.Buf.String() != "<p>a</p>\n<p>b</p>" {
+		t.Fatal(x.Buf.String())
+	}
+	y := tab("a { color: red; }\nb { }")
+	y.Lang = "CSS"
+	y.Anchor, y.Cursor = 0, y.Buf.Len()
+	y.Comment()
+	if y.Buf.String() != "/* a { color: red; } */\n/* b { } */" {
+		t.Fatal(y.Buf.String())
+	}
+	z := tab("a=1\n\nb=2")
+	z.Lang = "Python"
+	z.Anchor, z.Cursor = 0, z.Buf.Len()
+	z.Comment()
+	if z.Buf.String() != "# a=1\n\n# b=2" {
+		t.Fatal(z.Buf.String())
+	}
+	z.Comment()
+	if z.Buf.String() != "a=1\n\nb=2" {
+		t.Fatal(z.Buf.String())
+	}
+}

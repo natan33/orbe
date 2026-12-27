@@ -13,7 +13,7 @@ familiares, salva e sai — sem abrir uma IDE pesada para uma edição rápida.
 
 ![Orbe editando de verdade: explorer Ctrl+B, abas e mouse, Ctrl+P, paleta F1, busca no projeto, multicursor Ctrl+D, duplicar e comentar linha, salvar Ctrl+S](docs/orbe.gif)
 
-[Captura em PNG](docs/orbe.png) · [Manual completo](docs/MANUAL.md) · [Smoke no Windows](docs/SMOKE_WINDOWS.md) · [Contribuir](CONTRIBUTING.md)
+[Captura em PNG](docs/orbe.png) · [Manual completo](docs/MANUAL.md) · [Smoke no Windows](docs/SMOKE_WINDOWS.md) · [Contribuir](CONTRIBUTING.md) · [Segurança](SECURITY.md)
 
 > **Experimental:** CI roda testes/build em Windows a cada push e um
 > smoke manual no Windows 10 online abriu/editou/salvou, mas clipboard
@@ -27,27 +27,36 @@ familiares, salva e sai — sem abrir uma IDE pesada para uma edição rápida.
 - **Abas** como as do Bloco de Notas do Windows 11: `●` quando há edição
   não salva, fechar aba suja pede salvar/descartar/cancelar, o mesmo
   arquivo não abre em duas abas (nem por symlink/hardlink), e cada aba
-  guarda cursor, rolagem e histórico de desfazer.
+  guarda cursor, rolagem e histórico de desfazer. Abas de mesmo nome
+  mostram a pasta (`api/main.go` × `web/main.go`) e a barra rola com
+  `‹`/`›` quando não cabem todas.
 - **Explorer lateral** (Ctrl+B esconde/mostra): árvore de arquivos e
   pastas com ícones por tipo (glyphs de texto inspirados no Material Icon
   Theme; com fonte Nerd Font ficam mais bonitos, sem ela o editor continua
-  utilizável), navegação por setas, Enter e mouse.
+  utilizável), navegação por setas, Enter e mouse, com rolagem quando a
+  árvore passa da altura da tela.
 - **Abrir arquivo rápido** com Ctrl+P: busca fuzzy por nome, sem
   diferenciar acentos, respeitando `.gitignore`, com **arquivos
-  recentes** no topo (marcados com `↺`; sensíveis nunca entram). Digitar `>` dentro do
+  recentes** no topo (marcados com `↺`; sensíveis nunca entram). A
+  indexação roda em segundo plano (cancelável ao fechar), então digitar
+  não trava em pasta grande. Digitar `>` dentro do
   Ctrl+P (ou apertar F1) abre a **paleta de comandos**, que mostra o
   atalho de cada comando.
 - **Buscar nos arquivos do projeto** (Ctrl+Shift+F): texto simples em
   todos os arquivos, respeitando `.gitignore` e pulando arquivos
   sensíveis, binários e maiores que 2 MB.
 - **Edição familiar**: desfazer/refazer, copiar/recortar/colar com o
-  clipboard do sistema, buscar e substituir, ir para linha, comentar
-  linha, duplicar e mover linhas, selecionar tudo e **multicursor
+  clipboard do sistema, buscar e substituir em **dois campos**
+  (Tab troca, com a contagem de ocorrências antes de confirmar), ir
+  para linha, comentar linha ou **seleção de várias linhas** (HTML
+  `<!-- -->`, CSS `/* */`, Python `#`, demais `//`), duplicar e mover
+  linhas, selecionar tudo e **multicursor
   básico** com Ctrl+D (próxima ocorrência da palavra/seleção, com volta
   ao início do arquivo; digitar e apagar vale para todas e um Ctrl+Z
   desfaz a ação inteira) e **autoindent** no Enter (copia a indentação
   da linha; colar continua inserindo o texto original).
-- **Mouse**: clique posiciona o cursor, arraste seleciona, roda rola,
+- **Mouse**: clique posiciona o cursor, **duplo clique seleciona a
+  palavra, triplo seleciona a linha**, arraste seleciona, roda rola,
   clique na aba troca, `×` ou botão do meio fecha a aba.
 - **Tema Dracula** com números de linha e rodapé mostrando
   linha:coluna, linguagem, encoding e LF/CRLF.
@@ -96,6 +105,22 @@ instalar uma versão indicada, baixe o script e passe a versão:
 irm https://raw.githubusercontent.com/natan33/orbe/main/install.ps1 -OutFile install.ps1
 .\install.ps1 -Version v0.1.0-rc.1
 ```
+
+### Desinstalar
+
+Apague a pasta de instalação e tire ela do PATH do usuário — nada
+mais é instalado no sistema:
+
+```powershell
+Remove-Item -Recurse -Force "$env:LOCALAPPDATA\Programs\Orbe"
+# PATH: Configurações > Variáveis de ambiente do usuário,
+# remova a entrada %LOCALAPPDATA%\Programs\Orbe
+```
+
+Configuração e recuperação ficam em `%LOCALAPPDATA%\Orbe`
+(`config.json` e `recovery\`); apague essa pasta também se quiser
+remover tudo. No Linux, apague o binário que você compilou/copiou e,
+se quiser, `~/.config/Orbe`.
 
 ### Enquanto não há release: compilar
 
@@ -265,8 +290,6 @@ admin (a CI verifica). Especificação e ameaças em
   e resultados e `.gitignore` simplificado.
 - Multicursor é básico: Ctrl+D adiciona ocorrências; setas e Esc voltam
   a um cursor só.
-- Abas com o mesmo nome ainda não mostram a pasta, e excesso de abas é
-  cortado em vez de rolar.
 - Sem instalador Linux nem pacote winget por enquanto.
 
 ## Documentação

@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"os/exec"
@@ -91,6 +92,17 @@ type App struct {
 	keys      map[string]string
 	flow      *flowGuard
 	wait      bool // --wait: fechar a última aba encerra (GIT_EDITOR)
+	tabScroll int  // primeira aba visível quando não cabem todas
+	repFind   string
+	repWith   string
+	repField  int // 0 buscar, 1 substituir por
+	lastClick time.Time
+	clickPos  int
+	clicks    int
+	indexGen  int
+	indexStop context.CancelFunc
+	indexList []string
+	indexing  bool
 }
 
 func OpenTab(path string, line int) (*Tab, error) { return openTab(path, line, nil) }
@@ -246,6 +258,9 @@ func (a *App) loop() {
 		case *tcell.EventResize:
 			a.screen.Sync()
 		case *tcell.EventInterrupt:
+			if res, ok := e.Data().(indexResult); ok {
+				a.applyIndex(res)
+			}
 			a.checkExternal()
 			a.maybeRecovery()
 		case *tcell.EventPaste:
@@ -627,15 +642,58 @@ func (a *App) showDiff(t *Tab) {
 	a.mode = modeDiff
 }
 
+type indexResult struct {
+	gen   int
+	files []string
+}
+
 func (a *App) openPalette(files bool) {
 	a.input = ""
 	a.sel = 0
 	if files {
 		a.mode = modeFiles
+		a.startIndex()
 	} else {
 		a.mode = modePalette
+		a.cancelIndex()
 	}
 	a.refreshItems()
+}
+
+// startIndex varre a pasta em segundo plano: digitar no Ctrl+P não
+// trava em pasta grande. Nova abertura cancela a varredura anterior.
+func (a *App) startIndex() {
+	a.cancelIndex()
+	a.indexGen++
+	gen := a.indexGen
+	ctx, stop := context.WithCancel(context.Background())
+	a.indexStop, a.indexList, a.indexing = stop, nil, true
+	root, scr := a.root, a.screen
+	go func() {
+		files := search.ListFilesContext(ctx, root)
+		if scr != nil {
+			scr.PostEvent(tcell.NewEventInterrupt(indexResult{gen, files}))
+		}
+	}()
+}
+
+func (a *App) cancelIndex() {
+	if a.indexStop != nil {
+		a.indexStop()
+		a.indexStop = nil
+	}
+	a.indexing = false
+}
+
+// applyIndex aceita só o resultado da varredura mais recente.
+func (a *App) applyIndex(res indexResult) {
+	if res.gen != a.indexGen {
+		return
+	}
+	a.indexList, a.indexing = res.files, false
+	if a.mode == modeFiles {
+		a.refreshItems()
+	}
 }
 func (a *App) refreshItems() {
 	a.items, a.labels = nil, nil
@@ -676,7 +734,7 @@ func (a *App) refreshItems() {
 			}
 			add(rec, "↺ "+label, 300-i*10)
 		}
-		for _, rel := range search.ListFiles(a.root) {
+		for _, rel := range a.indexList {
 			add(filepath.Join(a.root, filepath.FromSlash(rel)), rel, 0)
 		}
 		var cands []fuzzy.Candidate
@@ -803,7 +861,13 @@ func (a *App) exec(id string) {
 	case "edit.find":
 		a.mode, a.input = modeFind, a.findQ
 	case "edit.replace":
-		a.mode, a.input = modeReplace, ""
+		a.mode, a.repField = modeReplace, 0
+		a.repFind = t.Selected()
+		if a.repFind == "" || strings.Contains(a.repFind, "\n") {
+			a.repFind = a.findQ
+		}
+		a.repWith = ""
+		a.input = a.repFind
 	case "edit.goToLine":
 		a.mode, a.input = modeGoto, ""
 	case "edit.toggleLineComment":
@@ -1247,8 +1311,13 @@ func (a *App) keyOverlay(e *tcell.EventKey) {
 		}
 		return
 	}
+	if a.mode == modeReplace && (e.Key() == tcell.KeyTab || e.Key() == tcell.KeyBacktab) {
+		a.switchReplaceField()
+		return
+	}
 	switch e.Key() {
 	case tcell.KeyEsc:
+		a.cancelIndex()
 		a.mode = modeEdit
 	case tcell.KeyUp:
 		if a.sel > 0 {
@@ -1281,6 +1350,28 @@ func (a *App) keyOverlay(e *tcell.EventKey) {
 		}
 	}
 }
+
+// switchReplaceField alterna buscar/substituir guardando o texto.
+func (a *App) switchReplaceField() {
+	if a.repField == 0 {
+		a.repFind, a.input, a.repField = a.input, a.repWith, 1
+	} else {
+		a.repWith, a.input, a.repField = a.input, a.repFind, 0
+	}
+}
+
+// replaceCount conta ocorrências do campo buscar (ao vivo no overlay).
+func (a *App) replaceCount() int {
+	q := a.repFind
+	if a.repField == 0 {
+		q = a.input
+	}
+	if q == "" || a.ed.Cur() == nil {
+		return 0
+	}
+	return strings.Count(a.ed.Cur().Buf.String(), q)
+}
+
 func (a *App) confirmOverlay() {
 	t := a.ed.Cur()
 	switch a.mode {
@@ -1290,6 +1381,7 @@ func (a *App) confirmOverlay() {
 			a.exec(a.items[a.sel])
 		}
 	case modeFiles:
+		a.cancelIndex()
 		a.mode = modeEdit
 		if a.sel < len(a.items) {
 			a.openPath(a.items[a.sel], 0)
@@ -1326,14 +1418,19 @@ func (a *App) confirmOverlay() {
 			a.ed.Msg = "não encontrado"
 		}
 	case modeReplace:
-		parts := strings.SplitN(a.input, "=>", 2)
-		a.mode = modeEdit
-		if len(parts) == 2 {
-			n := t.ReplaceAll(parts[0], parts[1])
-			a.ed.Msg = fmt.Sprintf("%d substituição(ões)", n)
-		} else {
-			a.ed.Msg = "use: buscar=>substituir"
+		if a.repField == 0 {
+			a.switchReplaceField() // Enter no buscar vai ao segundo campo
+			return
 		}
+		a.repWith = a.input
+		a.mode = modeEdit
+		if a.repFind == "" {
+			a.ed.Msg = "buscar vazio: nada substituído"
+			return
+		}
+		a.findQ = a.repFind
+		n := t.ReplaceAll(a.repFind, a.repWith)
+		a.ed.Msg = fmt.Sprintf("%d substituição(ões)", n)
 	case modeGoto:
 		n, _ := strconv.Atoi(a.input)
 		a.mode = modeEdit
@@ -1385,9 +1482,15 @@ func (a *App) mouse(e *tcell.EventMouse) {
 		return
 	}
 	if y == 0 { // abas
+		labels := tabLabels(a.ed.Tabs)
+		start, end, scroll := visibleTabs(labels, a.ed.Active, a.tabScroll, w-exW)
+		a.tabScroll = scroll
 		pos := exW
-		for i, t := range a.ed.Tabs {
-			label := tabLabel(t)
+		if start > 0 {
+			pos++
+		}
+		for i := start; i < end; i++ {
+			label := labels[i]
 			if x >= pos && x < pos+len([]rune(label)) {
 				if btn&tcell.ButtonMiddle != 0 || x == pos+len([]rune(label))-2 {
 					a.closeTab(i)
@@ -1401,7 +1504,7 @@ func (a *App) mouse(e *tcell.EventMouse) {
 		return
 	}
 	if x < exW && y > 0 {
-		idx := y - 1
+		idx := a.explorer.Scroll + y - 1
 		if idx < len(a.explorer.Nodes) {
 			a.explorer.Sel = idx
 			a.focusEx = true
@@ -1423,6 +1526,25 @@ func (a *App) mouse(e *tcell.EventMouse) {
 			// clique simples posiciona; arraste (eventos seguintes) seleciona
 		}
 		newPos := t.offset(line, col)
+		if !a.dragging {
+			if time.Since(a.lastClick) < 400*time.Millisecond && a.clickPos == newPos {
+				a.clicks++
+			} else {
+				a.clicks = 1
+			}
+			a.lastClick, a.clickPos = time.Now(), newPos
+			if a.clicks == 2 {
+				t.SelectWordAt(newPos)
+				a.dragging = true
+				return
+			}
+			if a.clicks >= 3 {
+				t.SelectLineAt(newPos)
+				a.clicks = 0
+				a.dragging = true
+				return
+			}
+		}
 		if a.dragging {
 			if t.Anchor < 0 {
 				t.Anchor = t.Cursor

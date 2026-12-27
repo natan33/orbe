@@ -279,8 +279,82 @@ func (t *Tab) DuplicateLine() {
 	t.Cursor = t.offset(line+1, col)
 }
 
-// Comment toggles // or # conforme linguagem.
+// SelectWordAt seleciona a palavra na posição (duplo clique).
+func (t *Tab) SelectWordAt(pos int) {
+	s := t.Buf.String()
+	if pos > len(s) {
+		pos = len(s)
+	}
+	isW := func(r rune) bool {
+		return r == '_' || ('a' <= r && r <= 'z') || ('A' <= r && r <= 'Z') ||
+			('0' <= r && r <= '9') || r > 127
+	}
+	a := pos
+	for a > 0 {
+		r, sz := utf8.DecodeLastRuneInString(s[:a])
+		if !isW(r) {
+			break
+		}
+		a -= sz
+	}
+	b := pos
+	for b < len(s) {
+		r, sz := utf8.DecodeRuneInString(s[b:])
+		if !isW(r) {
+			break
+		}
+		b += sz
+	}
+	t.Extra = nil
+	if a == b {
+		t.Cursor, t.Anchor = pos, -1
+		return
+	}
+	t.Anchor, t.Cursor = a, b
+}
+
+// SelectLineAt seleciona a linha inteira (triplo clique), sem o \n.
+func (t *Tab) SelectLineAt(pos int) {
+	s := t.Buf.String()
+	if pos > len(s) {
+		pos = len(s)
+	}
+	a := strings.LastIndex(s[:pos], "\n") + 1
+	b := strings.Index(s[pos:], "\n")
+	if b < 0 {
+		b = len(s)
+	} else {
+		b += pos
+	}
+	t.Extra = nil
+	t.Anchor, t.Cursor = a, b
+}
+
+// Comment alterna comentário na linha ou em todas as linhas da
+// seleção, com a sintaxe da linguagem: HTML <!-- -->, CSS /* */,
+// Python/Shell/R/YAML #, SQL --, demais //.
 func (t *Tab) Comment() {
+	t.Extra = nil
+	lines := t.Lines()
+	startLine, _ := t.LineCol()
+	endLine := startLine
+	if a, b, ok := t.SelRange(); ok {
+		startLine = strings.Count(t.Buf.String()[:a], "\n")
+		endLine = strings.Count(t.Buf.String()[:b], "\n")
+		if b > a && t.Buf.String()[b-1] == '\n' {
+			endLine-- // seleção termina no início da linha seguinte
+		}
+	}
+	if endLine >= len(lines) {
+		endLine = len(lines) - 1
+	}
+	open, close := "", ""
+	switch t.Lang {
+	case "HTML":
+		open, close = "<!-- ", " -->"
+	case "CSS":
+		open, close = "/* ", " */"
+	}
 	prefix := "// "
 	switch t.Lang {
 	case "Python", "Shell", "Bash", "PowerShell", "R", "YAML":
@@ -288,16 +362,50 @@ func (t *Tab) Comment() {
 	case "SQL":
 		prefix = "-- "
 	}
-	line, _ := t.LineCol()
-	start := t.offset(line, 0)
-	s := t.Buf.String()
-	rest := s[start:]
-	trim := strings.TrimLeft(rest, " \t")
-	indent := len(rest) - len(trim)
-	if strings.HasPrefix(trim, prefix) {
-		_ = t.Buf.Delete(start+indent, len(prefix))
-	} else {
-		_ = t.Buf.Insert(start+indent, prefix)
+	seg := lines[startLine : endLine+1]
+	allCommented := true
+	for _, l := range seg {
+		trim := strings.TrimSpace(l)
+		if trim == "" {
+			continue
+		}
+		if open != "" {
+			if !strings.HasPrefix(trim, strings.TrimSpace(open)) || !strings.HasSuffix(trim, strings.TrimSpace(close)) {
+				allCommented = false
+			}
+		} else if !strings.HasPrefix(strings.TrimLeft(l, " \t"), prefix) {
+			allCommented = false
+		}
+	}
+	out := make([]string, len(seg))
+	for i, l := range seg {
+		if strings.TrimSpace(l) == "" {
+			out[i] = l
+			continue
+		}
+		indent := l[:len(l)-len(strings.TrimLeft(l, " \t"))]
+		body := strings.TrimLeft(l, " \t")
+		if allCommented {
+			if open != "" {
+				body = strings.TrimSpace(body)
+				body = strings.TrimSuffix(strings.TrimPrefix(body, strings.TrimSpace(open)), strings.TrimSpace(close))
+				out[i] = indent + strings.TrimSpace(body)
+			} else {
+				out[i] = indent + strings.TrimPrefix(body, prefix)
+			}
+		} else if open != "" {
+			out[i] = indent + open + body + close
+		} else {
+			out[i] = indent + prefix + body
+		}
+	}
+	start := t.offset(startLine, 0)
+	end := t.offset(endLine, 1<<30)
+	_ = t.Buf.Replace(start, end-start, strings.Join(out, "\n"))
+	t.Anchor = start
+	t.Cursor = t.offset(endLine, 1<<30)
+	if startLine == endLine {
+		t.Anchor = -1
 	}
 }
 

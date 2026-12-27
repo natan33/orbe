@@ -16,10 +16,11 @@ type Node struct {
 }
 
 type Explorer struct {
-	Root  string
-	Nodes []Node
-	Sel   int
-	Open  bool
+	Root   string
+	Nodes  []Node
+	Sel    int
+	Scroll int // primeiro nó visível
+	Open   bool
 }
 
 func NewExplorer(root string) *Explorer {
@@ -38,6 +39,29 @@ func (e *Explorer) Refresh() {
 	e.walk(e.Root, 0, expanded)
 	if e.Sel >= len(e.Nodes) {
 		e.Sel = max(0, len(e.Nodes)-1)
+	}
+	if e.Scroll > e.Sel {
+		e.Scroll = e.Sel
+	}
+	if e.Scroll < 0 {
+		e.Scroll = 0
+	}
+}
+
+// EnsureVisible rola a árvore para a seleção caber na altura dada
+// (linhas de nós, sem o título).
+func (e *Explorer) EnsureVisible(height int) {
+	if height < 1 {
+		height = 1
+	}
+	if e.Sel < e.Scroll {
+		e.Scroll = e.Sel
+	}
+	if e.Sel >= e.Scroll+height {
+		e.Scroll = e.Sel - height + 1
+	}
+	if e.Scroll < 0 {
+		e.Scroll = 0
 	}
 }
 func (e *Explorer) walk(dir string, depth int, expanded map[string]bool) {
@@ -86,5 +110,11 @@ func (e *Explorer) Move(d int) {
 	}
 	if e.Sel >= len(e.Nodes) {
 		e.Sel = max(0, len(e.Nodes)-1)
+	}
+	if e.Scroll > e.Sel {
+		e.Scroll = e.Sel
+	}
+	if e.Scroll < 0 {
+		e.Scroll = 0
 	}
 }

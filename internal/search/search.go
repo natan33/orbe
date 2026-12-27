@@ -3,6 +3,7 @@
 package search
 
 import (
+	"context"
 	"os"
 	"path"
 	"path/filepath"
@@ -112,11 +113,15 @@ const maxFiles = 5000
 // ListFiles devolve caminhos relativos (slash) não ignorados.
 // Sensíveis ficam fora do índice (Ctrl+P não lista nome de segredo,
 // SPEC 7.3); abrir pelo caminho digitado continua possível.
-func ListFiles(root string) []string {
+func ListFiles(root string) []string { return ListFilesContext(context.Background(), root) }
+
+// ListFilesContext é ListFiles cancelável: contexto cancelado para a
+// varredura e devolve o que já tinha (Ctrl+P em segundo plano).
+func ListFilesContext(ctx context.Context, root string) []string {
 	var out []string
 	var walk func(dir, rel string, ig *ignore)
 	walk = func(dir, rel string, ig *ignore) {
-		if len(out) >= maxFiles {
+		if len(out) >= maxFiles || ctx.Err() != nil {
 			return
 		}
 		entries, err := os.ReadDir(dir)
@@ -129,6 +134,9 @@ func ListFiles(root string) []string {
 			local.pats = append(local.pats, parseIgnore(data, rel)...)
 		}
 		for _, e := range entries {
+			if ctx.Err() != nil {
+				return
+			}
 			name := e.Name()
 			childRel := name
 			if rel != "" {
