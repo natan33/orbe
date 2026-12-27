@@ -5,7 +5,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest, ubuntu-latest]
+        # windows-11-arm: runner ARM64 nativo (repo público)
+        os: [windows-latest, windows-11-arm, ubuntu-latest]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v7
@@ -24,6 +25,10 @@ jobs:
         run: |
           go build -o dist/orbe.exe ./cmd/orbe
           go build -o dist/orbe-admin.exe ./cmd/orbe-admin
+      - name: smoke Windows (fixtures encoding/espaços/acentos)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: ./smoke.ps1 -Orbe ./dist/orbe.exe -Admin ./dist/orbe-admin.exe
       - if: runner.os != 'Windows'
         run: |
           GOOS=windows GOARCH=amd64 go build -o /tmp/orbe-amd64.exe ./cmd/orbe
