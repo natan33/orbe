@@ -129,6 +129,13 @@ nunca é lida: pasta aberta é sempre restrita (Workspace Trust por omissão).
   explícita sua (Ctrl+`) e roda o shell do sistema, sem comando
   automático.
 
+## Orbe Admin (somente leitura)
+
+`orbe-admin status [--processes]` mostra CPU, RAM, disco, uptime e
+processos (sem argumentos de linha de comando) em texto, no Linux e no
+Windows. Não usa rede nem shell e não altera nada na máquina; campo sem
+permissão aparece como `indisponível`. Veja [ADMIN_SPEC.md](../ADMIN_SPEC.md).
+
 ## Limitações conhecidas
 
 - Sem LSP/autocomplete, sem painel Git, sem terminal integrado com PTY

@@ -34,6 +34,15 @@ está numa lista.
   (não vira `latest`); `install.ps1 -Version v0.1.0-rc.1` instala a
   versão indicada.
 
+## Orbe Admin (binário separado, somente leitura)
+
+Etapa 1 feita: `cmd/orbe-admin status [--processes]` — CPU, RAM, disco,
+uptime, load (Linux) e processos sem argumentos/env, sem rede/shell/
+execução de programas; editor não importa `internal/admin` (CI verifica).
+Ver [ADMIN_SPEC.md](ADMIN_SPEC.md). Dashboard TUI, logs, Docker/serviços,
+kill, rede e SSH só em etapas futuras, read-only primeiro e com
+confirmação antes de qualquer ação destrutiva.
+
 ## Próximo (ordem sugerida)
 
 1. **Teste em Windows real** (clipboard, ReplaceFileW, junctions,

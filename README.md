@@ -202,6 +202,24 @@ A especificação completa de segurança está na seção 7 do
 [SPEC.md](SPEC.md), e o estado item a item em
 [CONFORMIDADE.md](CONFORMIDADE.md).
 
+## Orbe Admin (somente leitura)
+
+Binário separado, `orbe-admin`, para ver o estado da máquina pelo
+terminal sem abrir o editor: CPU, RAM, disco, uptime, load (Linux) e
+lista de processos (PID/PPID/estado/usuário/nome — **sem** linha de
+comando nem variáveis de ambiente, que podem conter segredo).
+
+```bash
+go build -o orbe-admin ./cmd/orbe-admin
+./orbe-admin status --processes
+```
+
+Sem rede, sem shell, sem executar programas e sem escrever nada: nada de
+matar processo, parar serviço/container ou SSH nesta etapa. Campo sem
+permissão aparece como `indisponível`. O editor não importa o código do
+admin (a CI verifica). Especificação e ameaças em
+[ADMIN_SPEC.md](ADMIN_SPEC.md).
+
 ## Limitações
 
 - **Experimental e sem release ainda**: falta validar num Windows real
