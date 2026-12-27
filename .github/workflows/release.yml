@@ -30,4 +30,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create $env:GITHUB_REF_NAME dist/orbe-windows-amd64.exe dist/orbe-windows-amd64.exe.sha256 dist/orbe-windows-arm64.exe dist/orbe-windows-arm64.exe.sha256 install.ps1 --title "Orbe $env:GITHUB_REF_NAME" --generate-notes
+          $args = @('release','create',$env:GITHUB_REF_NAME,'dist/orbe-windows-amd64.exe','dist/orbe-windows-amd64.exe.sha256','dist/orbe-windows-arm64.exe','dist/orbe-windows-arm64.exe.sha256','install.ps1','--title',"Orbe $env:GITHUB_REF_NAME",'--generate-notes')
+          # tag rc (ex.: v0.1.0-rc.1) sai como prerelease: nao vira "latest"
+          if ($env:GITHUB_REF_NAME -match '-rc(\.|$)') { $args += '--prerelease' }
+          gh @args
