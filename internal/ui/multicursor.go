@@ -46,12 +46,15 @@ func (t *Tab) applyRanges(repl func(a, b int) string) {
 	// aplica de trás para frente; guarda novas posições
 	type pos struct{ at int }
 	news := make([]int, len(ranges))
-	for i := len(ranges) - 1; i >= 0; i-- {
-		a, b := ranges[i][0], ranges[i][1]
-		s := repl(a, b)
-		_ = t.Buf.Replace(a, b-a, s)
-		news[i] = a + len(s)
-	}
+	// uma ação em N cursores = um passo de undo/redo
+	t.Buf.Group(func() {
+		for i := len(ranges) - 1; i >= 0; i-- {
+			a, b := ranges[i][0], ranges[i][1]
+			s := repl(a, b)
+			_ = t.Buf.Replace(a, b-a, s)
+			news[i] = a + len(s)
+		}
+	})
 	// posições antes de uma edição não mudam; as seguintes já foram
 	// calculadas no texto antigo, mas edições anteriores deslocam:
 	delta := 0
@@ -99,27 +102,38 @@ func (t *Tab) AddNextOccurrence() bool {
 		return true
 	}
 	word := s[a:b]
-	from := b
-	for _, e := range t.Extra {
-		if e.Cursor > from {
-			from = e.Cursor
+	// próxima ocorrência em ordem cíclica a partir do fim da seleção
+	// principal, pulando as já selecionadas: começar na última ou na
+	// do meio ainda alcança todas (volta ao início do arquivo).
+	ranges := t.ranges()
+	overlaps := func(at int) bool {
+		for _, r := range ranges {
+			if at < r[1] && r[0] < at+len(word) {
+				return true
+			}
 		}
-	}
-	idx := strings.Index(s[from:], word)
-	at := -1
-	if idx >= 0 {
-		at = from + idx
-	} else if idx = strings.Index(s, word); idx >= 0 && idx != a {
-		at = idx
-	}
-	if at < 0 {
 		return false
 	}
-	for _, r := range t.ranges() {
-		if r[0] == at {
-			return false
+	var candidates []int
+	for i := 0; i+len(word) <= len(s); {
+		idx := strings.Index(s[i:], word)
+		if idx < 0 {
+			break
 		}
+		candidates = append(candidates, i+idx)
+		i += idx + 1
 	}
-	t.Extra = append(t.Extra, cursorSel{Anchor: at, Cursor: at + len(word)})
-	return true
+	sort.Slice(candidates, func(i, j int) bool {
+		di := (candidates[i] - b + len(s)) % len(s)
+		dj := (candidates[j] - b + len(s)) % len(s)
+		return di < dj
+	})
+	for _, at := range candidates {
+		if overlaps(at) {
+			continue
+		}
+		t.Extra = append(t.Extra, cursorSel{Anchor: at, Cursor: at + len(word)})
+		return true
+	}
+	return false
 }

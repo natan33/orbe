@@ -1,5 +1,8 @@
-# Orbe installer — sem administrador. Uso:
+# Orbe installer — sem administrador. Uso (release estavel mais recente):
 #   irm https://raw.githubusercontent.com/natan33/orbe/main/install.ps1 | iex
+# Versao indicada (ex.: prerelease rc, que nao entra no "latest"):
+#   irm https://raw.githubusercontent.com/natan33/orbe/main/install.ps1 -OutFile install.ps1
+#   .\install.ps1 -Version v0.1.0-rc.1
 param([string]$Version = "latest", [string]$Repo = "natan33/orbe")
 $ErrorActionPreference = "Stop"
 $arch = if ($env:PROCESSOR_ARCHITECTURE -eq "ARM64") { "arm64" } else { "amd64" }

@@ -75,8 +75,12 @@ num Windows real ainda.
    junctions, atalhos interceptados pelo Windows Terminal/CMD/PowerShell,
    instalação sem admin) — CI windows-latest roda vet/testes/build.
 2. Release: workflow por tag `v*` gera exe amd64/arm64 + SHA-256;
-   não publicar sem confirmar workflow e teste Windows real.
+   tag `rc` sai como prerelease e `install.ps1 -Version` instala a
+   versão indicada; não publicar sem confirmar workflow e teste
+   Windows real.
 3. Abas: nomes iguais com pasta, excesso rolável, duplo/triplo clique.
 4. Fuzzy: indexação em segundo plano + recentes na UI.
-5. Multicursor básico (Ctrl+D) e busca nos arquivos sem regex; LSP/Git
-   fora do escopo atual.
+5. Multicursor básico (Ctrl+D com volta ao início, undo agrupado) e
+   autoindent básico no Enter feitos com teste; busca nos arquivos
+   sem regex (regex com prévia é o próximo passo, ver ROADMAP.md);
+   split/Git/PTY/LSP/Vim/plugins/IA/MCP/macros adiados.

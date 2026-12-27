@@ -857,7 +857,7 @@ func (a *App) key(e *tcell.EventKey) {
 		}
 		return
 	case tcell.KeyEnter:
-		t.Insert("\n")
+		t.Newline() // autoindent; paste não passa por aqui
 	case tcell.KeyTab:
 		t.Insert("\t")
 	case tcell.KeyBackspace2:

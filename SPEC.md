@@ -191,7 +191,8 @@ LSP, plugins, split, multicursor, Git.
 
 ## 13. Limitações conhecidas do buffer
 - `String` e validação de posição percorrem as peças: medir com muitas edições.
-- Undo é por operação; agrupar a digitação contínua fica para o marco 3.
+- Undo é por operação; `Buffer.Group` agrupa uma ação em vários cursores
+  num passo só de undo/redo. Agrupar a digitação contínua fica para depois.
 
 ## 14. Decisões em aberto
 Licença, repositório, formato do arquivo de atalhos.

@@ -170,6 +170,30 @@ func (t *Tab) Insert(s string) {
 	}
 	t.Anchor = -1
 }
+
+// Newline é o Enter do editor: quebra a linha copiando a indentação
+// (espaços/tabs) da linha de cada cursor. Colar texto não passa por
+// aqui — paste insere o original, sem autoindent.
+func (t *Tab) Newline() {
+	s := t.Buf.String()
+	indent := func(at int) string {
+		start := strings.LastIndex(s[:at], "\n") + 1
+		end := start
+		for end < len(s) && (s[end] == ' ' || s[end] == '\t') {
+			end++
+		}
+		return s[start:end]
+	}
+	if len(t.Extra) > 0 {
+		t.applyRanges(func(a, b int) string { return "\n" + indent(a) })
+		return
+	}
+	at := t.Cursor
+	if a, _, ok := t.SelRange(); ok {
+		at = a
+	}
+	t.Insert("\n" + indent(at))
+}
 func (t *Tab) Backspace() {
 	if len(t.Extra) > 0 {
 		text := t.Buf.String()

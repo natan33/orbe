@@ -29,6 +29,13 @@ orbe --version
 Se o SmartScreen avisar "editor desconhecido", é porque o executável
 ainda não tem assinatura digital. Confira o SHA-256 antes de continuar.
 
+Versão indicada (prerelease `rc` não entra no `latest`):
+
+```powershell
+irm https://raw.githubusercontent.com/natan33/orbe/main/install.ps1 -OutFile install.ps1
+.\install.ps1 -Version v0.1.0-rc.1
+```
+
 Sem release publicada, compile (precisa de Go):
 
 ```powershell
@@ -54,7 +61,8 @@ não há instalador Linux pronto.
 | Desfazer / refazer | Ctrl+Z / Ctrl+Y |
 | Copiar / recortar / colar | Ctrl+C / Ctrl+X / Ctrl+V |
 | Selecionar tudo | Ctrl+A |
-| Multicursor: próxima ocorrência da palavra/seleção | Ctrl+D (Esc limpa) |
+| Multicursor: próxima ocorrência (volta ao início) | Ctrl+D (Esc limpa) |
+| Nova linha com autoindent (copia espaços/tabs) | Enter |
 | Buscar / substituir no arquivo | Ctrl+F / Ctrl+H (`buscar=>novo`) |
 | Ir para linha | Ctrl+G |
 | Comentar linha | Ctrl+/ |
@@ -127,8 +135,10 @@ nunca é lida: pasta aberta é sempre restrita (Workspace Trust por omissão).
   (Ctrl+` suspende e abre o shell; `exit` volta).
 - Busca nos arquivos é texto simples (sem regex), com tetos de arquivos
   e resultados, respeitando `.gitignore` simples.
-- Multicursor é básico: Ctrl+D adiciona ocorrências; digitar/apagar
-  aplica em todas; setas e Esc voltam a um cursor só.
+- Multicursor é básico: Ctrl+D adiciona ocorrências (com volta ao
+  início); digitar/apagar aplica em todas e um Ctrl+Z desfaz a ação
+  inteira; setas e Esc voltam a um cursor só. Enter copia a
+  indentação da linha (autoindent básico, sem indentar blocos).
 - Ainda não validado em Windows real: clipboard, ReplaceFileW,
   junctions, atalhos interceptados pelo Windows Terminal/CMD/PowerShell
   e instalação precisam desse teste.

@@ -23,7 +23,7 @@ type piece struct {
 type edit struct {
 	pos               int
 	deleted, inserted string
-	id                uint64
+	id, group         uint64
 }
 
 // Buffer é um texto editável com undo e redo.
@@ -35,6 +35,8 @@ type Buffer struct {
 	undo, redo []edit
 	nextID     uint64
 	savedID    uint64
+	groupDepth int
+	curGroup   uint64
 }
 
 // New cria um buffer. O conteúdo precisa ser UTF-8 válido.
@@ -73,34 +75,56 @@ func (b *Buffer) Replace(pos, n int, s string) error {
 		return nil
 	}
 	b.nextID++
-	e := edit{pos: pos, deleted: b.slice(pos, pos+n), inserted: s, id: b.nextID}
+	group := b.nextID
+	if b.groupDepth > 0 {
+		group = b.curGroup
+	}
+	e := edit{pos: pos, deleted: b.slice(pos, pos+n), inserted: s, id: b.nextID, group: group}
 	b.splice(pos, n, s)
 	b.undo = append(b.undo, e)
 	b.redo = nil
 	return nil
 }
 
-// Undo desfaz a última edição. Devolve false se não houver nenhuma.
+// Group executa fn agrupando as edições num único passo de undo/redo
+// (ex.: uma digitação em vários cursores). Grupos aninhados reusam o externo.
+func (b *Buffer) Group(fn func()) {
+	if b.groupDepth == 0 {
+		b.nextID++
+		b.curGroup = b.nextID
+	}
+	b.groupDepth++
+	defer func() { b.groupDepth-- }()
+	fn()
+}
+
+// Undo desfaz a última edição (ou grupo inteiro). False se não houver nenhuma.
 func (b *Buffer) Undo() bool {
 	if len(b.undo) == 0 {
 		return false
 	}
-	e := b.undo[len(b.undo)-1]
-	b.undo = b.undo[:len(b.undo)-1]
-	b.splice(e.pos, len(e.inserted), e.deleted)
-	b.redo = append(b.redo, e)
+	group := b.undo[len(b.undo)-1].group
+	for len(b.undo) > 0 && b.undo[len(b.undo)-1].group == group {
+		e := b.undo[len(b.undo)-1]
+		b.undo = b.undo[:len(b.undo)-1]
+		b.splice(e.pos, len(e.inserted), e.deleted)
+		b.redo = append(b.redo, e)
+	}
 	return true
 }
 
-// Redo refaz a última edição desfeita.
+// Redo refaz a última edição (ou grupo inteiro) desfeita.
 func (b *Buffer) Redo() bool {
 	if len(b.redo) == 0 {
 		return false
 	}
-	e := b.redo[len(b.redo)-1]
-	b.redo = b.redo[:len(b.redo)-1]
-	b.splice(e.pos, len(e.deleted), e.inserted)
-	b.undo = append(b.undo, e)
+	group := b.redo[len(b.redo)-1].group
+	for len(b.redo) > 0 && b.redo[len(b.redo)-1].group == group {
+		e := b.redo[len(b.redo)-1]
+		b.redo = b.redo[:len(b.redo)-1]
+		b.splice(e.pos, len(e.deleted), e.inserted)
+		b.undo = append(b.undo, e)
+	}
 	return true
 }
 

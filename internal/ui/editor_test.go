@@ -129,3 +129,76 @@ func TestMulticursorCtrlD(t *testing.T) {
 		t.Fatal("backspace multicursor: " + x.Buf.String())
 	}
 }
+
+func TestMulticursorUndoRedoAgrupa(t *testing.T) {
+	x := tab("x x x")
+	x.Cursor = 0
+	for i := 0; i < 3; i++ {
+		if !x.AddNextOccurrence() {
+			t.Fatalf("ocorrência %d", i)
+		}
+	}
+	x.Insert("y")
+	if x.Buf.String() != "y y y" {
+		t.Fatal(x.Buf.String())
+	}
+	if !x.Buf.Undo() || x.Buf.String() != "x x x" {
+		t.Fatalf("um Ctrl+Z deveria desfazer os 3 cursores: %q", x.Buf.String())
+	}
+	if !x.Buf.Redo() || x.Buf.String() != "y y y" {
+		t.Fatalf("um redo deveria refazer os 3 cursores: %q", x.Buf.String())
+	}
+}
+
+func TestCtrlDVoltaAoInicio(t *testing.T) {
+	for _, cursor := range []int{17, 9, 1} { // última, do meio, primeira
+		x := tab("foo bar foo baz foo")
+		x.Cursor = cursor
+		for i := 0; i < 3; i++ {
+			if !x.AddNextOccurrence() {
+				t.Fatalf("cursor %d: ocorrência %d não selecionada", cursor, i)
+			}
+		}
+		if x.AddNextOccurrence() {
+			t.Fatalf("cursor %d: quarta ocorrência não existe", cursor)
+		}
+		x.Insert("qux")
+		if x.Buf.String() != "qux bar qux baz qux" {
+			t.Fatalf("cursor %d: %q", cursor, x.Buf.String())
+		}
+	}
+}
+
+func TestAutoindent(t *testing.T) {
+	x := tab("    print(1)")
+	x.Cursor = x.Buf.Len()
+	x.Newline()
+	if x.Buf.String() != "    print(1)\n    " || x.Cursor != x.Buf.Len() {
+		t.Fatalf("espaços: %q cursor %d", x.Buf.String(), x.Cursor)
+	}
+	y := tab("\t\tprint(1)\nsem")
+	y.Cursor = 10 // fim da linha com tabs
+	y.Newline()
+	if y.Buf.String() != "\t\tprint(1)\n\t\t\nsem" {
+		t.Fatalf("tabs: %q", y.Buf.String())
+	}
+	// multicursor: cada cursor copia a indentação da sua linha
+	z := tab("  foo\n\tfoo")
+	z.Cursor = 4 // fim do primeiro foo
+	z.AddNextOccurrence()
+	z.AddNextOccurrence()
+	z.Newline()
+	if z.Buf.String() != "  \n  \n\t\n\t" {
+		t.Fatalf("multicursor: %q", z.Buf.String())
+	}
+	if !z.Buf.Undo() || z.Buf.String() != "  foo\n\tfoo" {
+		t.Fatalf("undo multicursor newline: %q", z.Buf.String())
+	}
+	// sem indentação: só a quebra
+	w := tab("abc")
+	w.Cursor = 3
+	w.Newline()
+	if w.Buf.String() != "abc\n" {
+		t.Fatalf("sem indent: %q", w.Buf.String())
+	}
+}

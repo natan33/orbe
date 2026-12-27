@@ -41,8 +41,10 @@ familiares, salva e sai — sem abrir uma IDE pesada para uma edição rápida.
 - **Edição familiar**: desfazer/refazer, copiar/recortar/colar com o
   clipboard do sistema, buscar e substituir, ir para linha, comentar
   linha, duplicar e mover linhas, selecionar tudo e **multicursor
-  básico** com Ctrl+D (próxima ocorrência da palavra/seleção; digitar e
-  apagar vale para todas).
+  básico** com Ctrl+D (próxima ocorrência da palavra/seleção, com volta
+  ao início do arquivo; digitar e apagar vale para todas e um Ctrl+Z
+  desfaz a ação inteira) e **autoindent** no Enter (copia a indentação
+  da linha; colar continua inserindo o texto original).
 - **Mouse**: clique posiciona o cursor, arraste seleciona, roda rola,
   clique na aba troca, `×` ou botão do meio fecha a aba.
 - **Tema Dracula** com números de linha e rodapé mostrando
@@ -77,6 +79,14 @@ administrador. Abra um terminal novo e rode `orbe arquivo.py`.
 
 Se o SmartScreen avisar "editor desconhecido", é porque o executável
 ainda não tem assinatura digital. Confira o SHA-256 antes de continuar.
+
+Versões `rc` saem como prerelease e não entram no `latest` acima; para
+instalar uma versão indicada, baixe o script e passe a versão:
+
+```powershell
+irm https://raw.githubusercontent.com/natan33/orbe/main/install.ps1 -OutFile install.ps1
+.\install.ps1 -Version v0.1.0-rc.1
+```
 
 ### Enquanto não há release: compilar
 
@@ -218,6 +228,8 @@ A especificação completa de segurança está na seção 7 do
   segurança, arquivos).
 - [CONFORMIDADE.md](CONFORMIDADE.md) — o que já está implementado e
   testado, item a item, e as lacunas conhecidas.
+- [ROADMAP.md](ROADMAP.md) — plano de evolução filtrado: o que já
+  existe, o que vem depois e o que está adiado de propósito.
 
 ## Contribuir
 
