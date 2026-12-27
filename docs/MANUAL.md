@@ -116,7 +116,14 @@ nunca é lida: pasta aberta é sempre restrita (Workspace Trust por omissão).
 - Arquivo mudado por outro programa/agente de IA enquanto aberto: o
   Orbe avisa. Sem edição sua, recarrega sozinho; com edição sua, mantém
   o seu texto e pergunta na hora de salvar (sobrescrever ou recarregar).
-  Nada é descartado sem você escolher.
+  Nada é descartado sem você escolher. Ao recarregar, a versão anterior
+  fica só em memória (máx. 1 MiB; arquivo sensível não guarda cópia):
+  F1 → "Diff: versão anterior × atual" mostra as linhas `-`/`+`
+  (↑↓ rola, Esc fecha) e F1 → "Voltar à versão anterior" restaura em
+  memória, sem gravar — a aba fica não salva e salvar continua sendo
+  decisão sua. Dá para voltar de novo (a atual vira a anterior).
+- Ctrl+P mostra os arquivos recentes no topo (prefixo `↺`, até 20,
+  guardados na configuração do usuário; sensíveis nunca entram).
 - Arquivos sensíveis (`.env`, chaves etc.): aviso no rodapé, sem cópia
   de recuperação, fora da busca nos arquivos.
 - Recuperação: edições não salvas são guardadas fora do projeto e, ao
@@ -128,6 +135,14 @@ nunca é lida: pasta aberta é sempre restrita (Workspace Trust por omissão).
 - Sem rede, telemetria, plugins ou macros. Terminal só abre por ação
   explícita sua (Ctrl+`) e roda o shell do sistema, sem comando
   automático.
+
+## Diagnóstico: `orbe doctor`
+
+`orbe doctor [pasta]` localiza Python/Node/Go/Git no PATH sem
+executar nada (nem `--version`), avisa PATH problemático
+(vazio/relativo/duplicado/inexistente), instalações múltiplas e
+ferramenta resolvida dentro do projeto (shim/venv local). Não
+modifica o ambiente.
 
 ## Orbe Admin (somente leitura)
 

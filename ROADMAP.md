@@ -43,18 +43,29 @@ Ver [ADMIN_SPEC.md](ADMIN_SPEC.md). Dashboard TUI, logs, Docker/serviços,
 kill, rede e SSH só em etapas futuras, read-only primeiro e com
 confirmação antes de qualquer ação destrutiva.
 
+## Feito na rodada seguinte (com o Claude)
+
+- **Versão anterior + diff da mudança externa**: ao recarregar,
+  a versão anterior fica só em memória (teto 1 MiB, sensível fora);
+  F1 mostra o diff anterior × atual e volta à anterior sem gravar.
+- **Arquivos recentes no Ctrl+P** (topo, `↺`, máx. 20, sem sensíveis).
+- **`orbe doctor`**: localiza Python/Node/Go/Git no PATH sem executar
+  nada; avisa PATH problemático e ferramenta dentro do projeto.
+- **Benchmarks** de startup/memória/busca/arquivo grande medidos no
+  Linux em [docs/BENCHMARKS.md](docs/BENCHMARKS.md). Sem perfis de
+  recurso ainda: o gargalo medido é o highlight (Chroma) e as cópias
+  de string ao abrir/digitar em arquivo grande.
+
 ## Próximo (ordem sugerida)
 
 1. **Teste em Windows real** (clipboard, ReplaceFileW, junctions,
    atalhos no Windows Terminal/CMD/PowerShell, instalação sem
    admin) e só então a primeira release `rc`.
-2. **Arquivos recentes** no Ctrl+P (o pacote `fuzzy` já pontua
-   recentes; falta a UI passar a lista) e abas com o mesmo nome
-   mostrando a pasta, excesso de abas rolável.
+2. Abas com o mesmo nome mostrando a pasta, excesso de abas rolável.
 3. **Busca/substituição com regex e pré-visualização** das
    alterações antes de aplicar (arquivo atual primeiro; múltiplos
    arquivos só com prévia e confirmação).
-4. Benchmarks de arquivo grande (1/10/50 MB) antes de otimizar.
+4. Highlight só da região visível (gargalo dos benchmarks).
 
 ## Adiado (fora do escopo atual)
 

@@ -14,6 +14,9 @@ Bloco de Notas do Windows 11 e atalhos familiares do VS Code.
 - `orbe a.py b.md` abre uma aba por arquivo.
 - `orbe arq:42` abre na linha 42.
 - `orbe --version`, `orbe --help`.
+- `orbe doctor [pasta]`: localiza Python/Node/Go/Git no PATH sem
+  executar programa algum; avisa PATH problemático e ferramenta
+  resolvida dentro do projeto. Somente leitura.
 
 ## 4. Interface
 - Topo: abas com nome, `●` quando não salvo. Excesso de abas rola.

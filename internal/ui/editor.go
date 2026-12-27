@@ -24,7 +24,9 @@ type Tab struct {
 	Sensitive  bool
 	Doc        *fileio.Document
 	RecoveryID string
-	ExtChanged bool // mudou fora com edição local pendente
+	ExtChanged bool   // mudou fora com edição local pendente
+	PrevText   string // versão anterior à recarga externa (só memória)
+	HasPrev    bool
 	Extra      []cursorSel
 	extWarned  string
 }

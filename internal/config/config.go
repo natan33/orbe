@@ -16,6 +16,7 @@ type Config struct {
 	Keybindings    map[string]string `json:"keybindings"`
 	OSC52          bool              `json:"osc52"` // opt-in; padrão desligado
 	TrustedFolders []string          `json:"trustedFolders"`
+	RecentFiles    []string          `json:"recentFiles"` // Ctrl+P, máx. 20, sem sensíveis
 }
 
 func Default() Config { return Config{TabWidth: 4, Explorer: true, Keybindings: map[string]string{}} }
@@ -72,6 +73,29 @@ func (c *Config) Trust(root string) error {
 	}
 	return c.Save()
 }
+
+const maxRecent = 20
+
+// AddRecent põe o caminho no topo dos recentes (sem duplicar) e grava.
+// Quem chama exclui arquivo sensível: caminho de segredo não vai à config.
+func (c *Config) AddRecent(path string) error {
+	abs, err := filepath.Abs(filepath.Clean(path))
+	if err != nil {
+		abs = filepath.Clean(path)
+	}
+	out := []string{abs}
+	for _, r := range c.RecentFiles {
+		if normPath(r) != normPath(abs) {
+			out = append(out, r)
+		}
+	}
+	if len(out) > maxRecent {
+		out = out[:maxRecent]
+	}
+	c.RecentFiles = out
+	return c.Save()
+}
+
 func (c Config) Save() error {
 	p, err := Path()
 	if err != nil {

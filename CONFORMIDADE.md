@@ -11,7 +11,7 @@ num Windows real ainda.
 |---|---|---|
 | Catálogo de comandos/atalhos da tabela | Sim | `command.Definitions`, `TestDefinitionsTabelaDaSpec` |
 | Ctrl+P fuzzy arquivos, `>` paleta, F1 | Parcial | UI sem teste automatizado; índice síncrono a cada tecla, teto 5000 |
-| Fuzzy subsequência, bônus, sem acento, recentes | Sim | pacote `fuzzy`, testes de score/rank/recentes; UI não passa recentes |
+| Fuzzy subsequência, bônus, sem acento, recentes | Sim | pacote `fuzzy` + recentes no Ctrl+P (config do usuário, sem sensíveis), testes |
 | Indexação 2º plano, cancelável, `.gitignore` | Parcial | `.gitignore` simples (negacão, `**`, aninhado) no Ctrl+P/busca, testes; índice síncrono, teto 5000 |
 | Paleta mostra atalho, setas/Enter/Esc | Parcial | UI; Esc devolve foco |
 | Tecla líder Ctrl+K, rodapé, Esc/2 s | Parcial | T/R/S; timeout checado na tecla seguinte |
@@ -79,7 +79,7 @@ num Windows real ainda.
    versão indicada; não publicar sem confirmar workflow e teste
    Windows real.
 3. Abas: nomes iguais com pasta, excesso rolável, duplo/triplo clique.
-4. Fuzzy: indexação em segundo plano + recentes na UI.
+4. Fuzzy: indexação em segundo plano (recentes na UI já feitos).
 5. Multicursor básico (Ctrl+D com volta ao início, undo agrupado) e
    autoindent básico no Enter feitos com teste; busca nos arquivos
    sem regex (regex com prévia é o próximo passo, ver ROADMAP.md);

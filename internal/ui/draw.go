@@ -211,6 +211,7 @@ func (a *App) drawOverlay(w, h int) {
 		modeRecovery:     "Recuperação: [C]omparar [R]estaurar [D]escartar [Esc] depois",
 		modeConfirmOpen:  "Abrir fora da pasta/UNC? [S]im [Esc] não",
 		modeConfirmSave:  "Confirmar: mudou=[S]obrescrever [R]ecarregar · leitura/hardlink=[S]im · encoding=[U]TF-8 · Esc cancela",
+		modeDiff:         "Diff versão anterior × atual (↑↓ rola · Esc fecha)",
 	}
 	bw := min(70, w-4)
 	bx := (w - bw) / 2
@@ -218,7 +219,7 @@ func (a *App) drawOverlay(w, h int) {
 	st := tcell.StyleDefault.Foreground(colFg).Background(colCur)
 	border := tcell.StyleDefault.Foreground(colPurple).Background(colCur)
 	rows := 3
-	if a.mode == modePalette || a.mode == modeFiles || a.mode == modeRecovery || a.mode == modeSearchResults {
+	if a.mode == modePalette || a.mode == modeFiles || a.mode == modeRecovery || a.mode == modeSearchResults || a.mode == modeDiff {
 		rows = 3 + min(12, len(a.labels))
 	}
 	for y := by; y < by+rows && y < h-1; y++ {
@@ -229,13 +230,17 @@ func (a *App) drawOverlay(w, h int) {
 	put(a.screen, bx+1, by, safety.Visible(titles[a.mode]), border.Bold(true), bx+bw-1)
 	put(a.screen, bx+1, by+1, "> "+safety.Visible(a.input), st.Foreground(colYellow), bx+bw-1)
 	a.screen.ShowCursor(min(bx+3+len([]rune(a.input)), bx+bw-2), by+1)
-	for i, lbl := range a.labels {
+	start := 0
+	if a.mode == modeDiff && a.sel >= 12 {
+		start = a.sel - 11
+	}
+	for i, lbl := range a.labels[start:] {
 		if i >= 12 {
 			break
 		}
 		y := by + 2 + i
 		style := st
-		if i == a.sel {
+		if start+i == a.sel {
 			style = tcell.StyleDefault.Foreground(colBg).Background(colPurple)
 			for x := bx; x < bx+bw; x++ {
 				a.screen.SetContent(x, y, ' ', nil, style)

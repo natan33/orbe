@@ -16,7 +16,9 @@
   atalhos remapeáveis, trust. `internal/search`: listagem/busca com
   `.gitignore`. `internal/config`: config do usuário (nunca do projeto),
   keybindings, trustedFolders. `internal/clipboard`, `internal/syntax`
-  (Chroma/Dracula), `internal/fuzzy`.
+  (Chroma/Dracula), `internal/fuzzy`. `internal/doctor`: `orbe doctor`
+  somente leitura, sem executar programas. Benchmarks em
+  `docs/BENCHMARKS.md`.
 - Release: tag `v*` dispara `.github/workflows/release.yml` (exe amd64/
   arm64 + `.sha256`); `install.ps1` baixa de `natan33/orbe` sem admin.
   Não publicar release sem confirmar o workflow e testar no Windows real.

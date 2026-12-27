@@ -32,7 +32,8 @@ familiares, salva e sai — sem abrir uma IDE pesada para uma edição rápida.
   Theme; com fonte Nerd Font ficam mais bonitos, sem ela o editor continua
   utilizável), navegação por setas, Enter e mouse.
 - **Abrir arquivo rápido** com Ctrl+P: busca fuzzy por nome, sem
-  diferenciar acentos, respeitando `.gitignore`. Digitar `>` dentro do
+  diferenciar acentos, respeitando `.gitignore`, com **arquivos
+  recentes** no topo (marcados com `↺`; sensíveis nunca entram). Digitar `>` dentro do
   Ctrl+P (ou apertar F1) abre a **paleta de comandos**, que mostra o
   atalho de cada comando.
 - **Buscar nos arquivos do projeto** (Ctrl+Shift+F): texto simples em
@@ -55,7 +56,11 @@ familiares, salva e sai — sem abrir uma IDE pesada para uma edição rápida.
 - **Aviso de mudança externa**: se outro programa — ou um agente de IA —
   mudar o arquivo aberto, o Orbe avisa. Sem edição sua, recarrega
   sozinho; com edição sua, mantém o seu texto e pergunta na hora de
-  salvar. Nada é descartado sem você escolher.
+  salvar. Nada é descartado sem você escolher. Ao recarregar, a versão
+  anterior fica guardada **só em memória** (teto de 1 MiB, sensível
+  fora): na paleta F1, "Diff: versão anterior × atual" mostra o que
+  mudou e "Voltar à versão anterior" restaura sem tocar no disco
+  (a aba fica não salva até você decidir).
 - **Recuperação**: edições não salvas são guardadas fora do projeto e, ao
   reabrir, você pode comparar, restaurar (sem sobrescrever o original)
   ou descartar.
@@ -202,6 +207,19 @@ A especificação completa de segurança está na seção 7 do
 [SPEC.md](SPEC.md), e o estado item a item em
 [CONFORMIDADE.md](CONFORMIDADE.md).
 
+## Diagnóstico do ambiente: `orbe doctor`
+
+```bash
+orbe doctor          # ou: orbe doctor pasta/do/projeto
+```
+
+Localiza Python, Node, Go e Git no PATH **sem executar programa
+algum** (versão não é consultada, de propósito), avisa PATH com
+entrada vazia/relativa/duplicada/inexistente, múltiplas instalações
+e — importante — ferramenta resolvida **dentro do próprio projeto**
+(shim/venv local mascarando a instalação do sistema). Somente
+leitura: não corrige nada sozinho.
+
 ## Orbe Admin (somente leitura)
 
 Binário separado, `orbe-admin`, para ver o estado da máquina pelo
@@ -242,6 +260,8 @@ admin (a CI verifica). Especificação e ameaças em
 
 - [Manual do usuário](docs/MANUAL.md) — instalar, atalhos, configuração,
   encodings, recuperação, limitações e problemas comuns.
+- [Benchmarks](docs/BENCHMARKS.md) — startup/memória, arquivo grande,
+  busca e o gargalo do highlight, com números medidos no Linux.
 - [SPEC.md](SPEC.md) — especificação do editor (interface, atalhos,
   segurança, arquivos).
 - [CONFORMIDADE.md](CONFORMIDADE.md) — o que já está implementado e

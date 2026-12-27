@@ -53,6 +53,7 @@ const (
 	modeSearchFiles
 	modeSearchResults
 	modeConfirmOpen
+	modeDiff
 )
 
 type App struct {
@@ -146,6 +147,9 @@ func Run(paths []string, lines []int) error {
 	scr.EnablePaste()
 	a := &App{ed: ed, explorer: NewExplorer(root), screen: scr, root: root, lastEdit: time.Now(), cfg: config.Load()}
 	a.keys = remappedKeys(a.cfg.Keybindings)
+	for _, t := range ed.Tabs {
+		a.recordRecent(t)
+	}
 	if !a.cfg.IsTrusted(root) {
 		ed.Msg = "pasta não confiável (restrito) · F1: Confiar nesta pasta"
 	}
@@ -294,8 +298,12 @@ func (a *App) checkExternal() {
 		if nt, err := OpenTab(t.Path, 0); err == nil {
 			nt.Cursor = min(t.Cursor, nt.Buf.Len())
 			nt.Scroll = t.Scroll
+			kept := nt.stashPrevFrom(t)
 			a.ed.Tabs[i] = nt
 			a.ed.Msg = "recarregado: " + safety.Visible(nt.Title()) + " mudou fora"
+			if kept {
+				a.ed.Msg += " · F1: diff/voltar à versão anterior"
+			}
 		}
 	}
 }
@@ -317,9 +325,20 @@ func (a *App) openPath(path string, line int) {
 	}
 	a.openPathNow(path, line)
 }
+
+// recordRecent guarda o arquivo nos recentes do Ctrl+P (config do
+// usuário). Sensível fica fora; falha ao gravar não bloqueia abrir.
+func (a *App) recordRecent(t *Tab) {
+	if t == nil || t.Path == "" || t.Sensitive || safety.IsSensitive(t.Path) {
+		return
+	}
+	_ = a.cfg.AddRecent(t.Path)
+}
+
 func (a *App) openPathNow(path string, line int) {
 	if nt, err := OpenTab(path, line); err == nil {
 		a.ed.Add(nt)
+		a.recordRecent(nt)
 		if line > 0 {
 			a.ed.Cur().GotoLine(line)
 		}
@@ -393,6 +412,7 @@ func (a *App) confirmSaveKey(r rune) {
 			a.saveOpts(t, opts)
 		} else if r == 'r' || r == 'R' { // recarregar do disco
 			if nt, err := OpenTab(t.Path, 0); err == nil {
+				kept := nt.stashPrevFrom(t)
 				for i, x := range a.ed.Tabs {
 					if x == t {
 						a.ed.Tabs[i] = nt
@@ -400,6 +420,9 @@ func (a *App) confirmSaveKey(r rune) {
 					}
 				}
 				a.ed.Msg = "recarregado do disco (edições descartadas)"
+				if kept {
+					a.ed.Msg += " · F1: diff/voltar à versão anterior"
+				}
 			} else {
 				a.ed.Msg = safety.Visible(err.Error())
 			}
@@ -445,8 +468,35 @@ func extraCommands() []command.Command {
 		{ID: "search.files", Title: "Buscar nos arquivos…", Shortcut: "Ctrl+Shift+F"},
 		{ID: "trust.folder", Title: "Confiar nesta pasta"},
 		{ID: "edit.addNextOccurrence", Title: "Multicursor: próxima ocorrência", Shortcut: "Ctrl+D"},
+		{ID: "file.diffPrevious", Title: "Diff: versão anterior × atual (mudança externa)"},
+		{ID: "file.restorePrevious", Title: "Voltar à versão anterior (mudança externa)"},
 	}
 }
+
+// showDiff mostra anterior × atual no overlay (somente leitura).
+// Sensível fica fora e há teto de tamanho (ver diff.go).
+func (a *App) showDiff(t *Tab) {
+	if t.Sensitive {
+		a.ed.Msg = "diff indisponível para arquivo sensível"
+		return
+	}
+	if !t.HasPrev {
+		a.ed.Msg = "sem versão anterior guardada (sem recarga externa, sensível ou >1 MiB)"
+		return
+	}
+	if t.Buf.Len() > maxPrevBytes {
+		a.ed.Msg = "diff indisponível: arquivo atual acima de 1 MiB"
+		return
+	}
+	lines := diffLines(t.PrevText, t.Buf.String())
+	if len(lines) == 0 {
+		a.ed.Msg = "sem diferença para a versão anterior"
+		return
+	}
+	a.items, a.labels, a.sel = nil, lines, 0
+	a.mode = modeDiff
+}
+
 func (a *App) openPalette(files bool) {
 	a.input = ""
 	a.sel = 0
@@ -460,14 +510,53 @@ func (a *App) openPalette(files bool) {
 func (a *App) refreshItems() {
 	a.items, a.labels = nil, nil
 	if a.mode == modeFiles {
-		var cands []fuzzy.Candidate
+		type cand struct {
+			abs, label string
+			boost      int
+		}
+		var list []cand
+		seen := map[string]int{}
+		add := func(abs, label string, boost int) {
+			key := abs
+			if runtime.GOOS == "windows" {
+				key = strings.ToLower(key)
+			}
+			if i, ok := seen[key]; ok {
+				if boost > list[i].boost {
+					list[i].boost = boost
+					list[i].label = label
+				}
+				return
+			}
+			seen[key] = len(list)
+			list = append(list, cand{abs, label, boost})
+		}
+		// Recentes primeiro (boost decrescente), sem sensíveis e só
+		// os que ainda existem.
+		for i, rec := range a.cfg.RecentFiles {
+			if safety.IsSensitive(rec) {
+				continue
+			}
+			if info, err := os.Stat(rec); err != nil || !info.Mode().IsRegular() {
+				continue
+			}
+			label := rec
+			if rel, err := filepath.Rel(a.root, rec); err == nil && !strings.HasPrefix(rel, "..") {
+				label = filepath.ToSlash(rel)
+			}
+			add(rec, "↺ "+label, 300-i*10)
+		}
 		for _, rel := range search.ListFiles(a.root) {
-			cands = append(cands, fuzzy.Candidate{Text: rel})
+			add(filepath.Join(a.root, filepath.FromSlash(rel)), rel, 0)
+		}
+		var cands []fuzzy.Candidate
+		for _, c := range list {
+			cands = append(cands, fuzzy.Candidate{Text: c.label, Boost: c.boost})
 		}
 		for _, r := range fuzzy.RankCandidates(a.input, cands) {
-			rel := cands[r.Index].Text
-			a.items = append(a.items, filepath.Join(a.root, filepath.FromSlash(rel)))
-			a.labels = append(a.labels, Icon(rel, false)+" "+rel)
+			c := list[r.Index]
+			a.items = append(a.items, c.abs)
+			a.labels = append(a.labels, Icon(c.abs, false)+" "+c.label)
 			if len(a.items) >= 50 {
 				break
 			}
@@ -554,6 +643,14 @@ func (a *App) exec(id string) {
 	case "edit.selectAll":
 		t.Anchor = 0
 		t.Cursor = t.Buf.Len()
+	case "file.diffPrevious":
+		a.showDiff(t)
+	case "file.restorePrevious":
+		if t.RestorePrev() {
+			a.ed.Msg = "versão anterior restaurada em memória (não salvo)"
+		} else {
+			a.ed.Msg = "sem versão anterior guardada (sensível/grande ou sem recarga externa)"
+		}
 	case "trust.folder":
 		if err := a.cfg.Trust(a.root); err != nil {
 			a.ed.Msg = "erro ao confiar: " + safety.Visible(err.Error())
@@ -903,6 +1000,25 @@ func (a *App) keyOverlay(e *tcell.EventKey) {
 		a.keyRecovery(e)
 		return
 	}
+	if a.mode == modeDiff {
+		switch e.Key() {
+		case tcell.KeyEsc, tcell.KeyEnter:
+			a.mode = modeEdit
+		case tcell.KeyUp:
+			if a.sel > 0 {
+				a.sel--
+			}
+		case tcell.KeyDown:
+			if a.sel < len(a.labels)-1 {
+				a.sel++
+			}
+		case tcell.KeyPgDn:
+			a.sel = min(len(a.labels)-1, a.sel+10)
+		case tcell.KeyPgUp:
+			a.sel = max(0, a.sel-10)
+		}
+		return
+	}
 	if a.mode == modeConfirmOpen {
 		a.mode = modeEdit
 		if e.Rune() == 's' || e.Rune() == 'S' {
@@ -1044,8 +1160,10 @@ func (a *App) confirmOverlay() {
 			return
 		}
 		t.Doc, t.Path = doc, abs
+		t.Sensitive = safety.IsSensitive(abs)
 		t.Lang = string(syntax.Detect(abs, t.Buf.String()))
 		a.save(t)
+		a.recordRecent(t)
 	}
 }
 
