@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"syscall"
 	"testing"
 )
 
@@ -531,5 +532,77 @@ func TestChangedOnDisk(t *testing.T) {
 	os.WriteFile(p, []byte("dois dois\n"), 0o644)
 	if !d.ChangedOnDisk() {
 		t.Fatal("mudança externa não detectada")
+	}
+}
+
+func TestReplacePartialPreservesTemp(t *testing.T) {
+	for _, code := range []syscall.Errno{1176, 1177} {
+		dir := t.TempDir()
+		path := filepath.Join(dir, "arq.txt")
+		os.WriteFile(path, []byte("original\n"), 0o644)
+		orig := replaceFile
+		replaceFile = func(temp, dest string, exists bool) error { return code }
+		err := AtomicWriteFile(path, []byte("novo\n"))
+		replaceFile = orig
+		var partial *ReplacePartialError
+		if !errors.As(err, &partial) {
+			t.Fatalf("erro %d: %v, want ReplacePartialError", code, err)
+		}
+		if partial.Code != uintptr(code) || !strings.Contains(err.Error(), partial.TempPath) {
+			t.Errorf("erro nao mostra codigo/caminho: %v", err)
+		}
+		data, readErr := os.ReadFile(partial.TempPath)
+		if readErr != nil || string(data) != "novo\n" {
+			t.Errorf("temporario preservado = %q, %v", data, readErr)
+		}
+	}
+}
+
+func TestRevalidateBeforeReplaceChanged(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "arq.txt")
+	os.WriteFile(path, []byte("original\n"), 0o644)
+	orig := beforeReplace
+	beforeReplace = func() { os.WriteFile(path, []byte("mudou por fora, maior\n"), 0o644) }
+	err := AtomicWriteFile(path, []byte("novo\n"))
+	beforeReplace = orig
+	if !errors.Is(err, ErrChangedOnDisk) {
+		t.Fatalf("err = %v, want ErrChangedOnDisk", err)
+	}
+	if data, _ := os.ReadFile(path); string(data) != "mudou por fora, maior\n" {
+		t.Errorf("destino tocado: %q", data)
+	}
+	entries, _ := os.ReadDir(dir)
+	if len(entries) != 1 {
+		t.Errorf("temporario nao apagado: %v", entries)
+	}
+}
+
+func TestRevalidateParentJunctionRetarget(t *testing.T) {
+	base := t.TempDir()
+	realA := filepath.Join(base, "a")
+	realB := filepath.Join(base, "b")
+	os.MkdirAll(realA, 0o755)
+	os.MkdirAll(realB, 0o755)
+	os.WriteFile(filepath.Join(realA, "arq.txt"), []byte("original\n"), 0o644)
+	os.WriteFile(filepath.Join(realB, "arq.txt"), []byte("original\n"), 0o644)
+	link := filepath.Join(base, "link")
+	if err := os.Symlink(realA, link); err != nil {
+		t.Skipf("sem privilegio para symlink/junction: %v", err)
+	}
+	orig := beforeReplace
+	beforeReplace = func() {
+		os.Remove(link)
+		os.Symlink(realB, link)
+	}
+	err := AtomicWriteFile(filepath.Join(link, "arq.txt"), []byte("novo\n"))
+	beforeReplace = orig
+	if !errors.Is(err, ErrChangedOnDisk) {
+		t.Fatalf("err = %v, want ErrChangedOnDisk (pasta-pai redirecionada)", err)
+	}
+	for _, d := range []string{realA, realB} {
+		if data, _ := os.ReadFile(filepath.Join(d, "arq.txt")); string(data) != "original\n" {
+			t.Errorf("%s tocado: %q", d, data)
+		}
 	}
 }

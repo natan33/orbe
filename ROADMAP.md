@@ -66,9 +66,10 @@ confirmação antes de qualquer ação destrutiva.
 
 ## Próximo (ordem sugerida)
 
-1. **Teste em Windows real** (clipboard, ReplaceFileW, junctions,
-   atalhos no Windows Terminal/CMD/PowerShell, instalação sem
-   admin) e só então a primeira release `rc`.
+1. **Teste manual em Windows real** do que a CI não prova (clipboard
+   entre programas, junctions, atalhos no Windows
+   Terminal/CMD/PowerShell, instalação sem admin; smoke online já
+   feito) e só então a primeira release `rc`.
 2. Abas com o mesmo nome mostrando a pasta, excesso de abas rolável.
 3. **Busca/substituição com regex e pré-visualização** das
    alterações antes de aplicar (arquivo atual primeiro; múltiplos

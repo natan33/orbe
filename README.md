@@ -15,9 +15,10 @@ familiares, salva e sai — sem abrir uma IDE pesada para uma edição rápida.
 
 [Captura em PNG](docs/orbe.png) · [Manual completo](docs/MANUAL.md)
 
-> **Experimental:** o Orbe ainda não foi validado num Windows real
-> (clipboard, gravação atômica, junctions, atalhos interceptados pelo
-> Windows Terminal e instalação precisam desse teste) e ainda não tem
+> **Experimental:** CI roda testes/build em Windows a cada push e um
+> smoke manual no Windows 10 online abriu/editou/salvou, mas clipboard
+> entre programas, junctions, atalhos do Windows Terminal e instalação
+> ainda precisam de teste manual num Windows real. Ainda não tem
 > release publicada. Não use como único editor de arquivo importante sem
 > cópia de segurança. Veja [Limitações](#limitações).
 
@@ -243,11 +244,12 @@ admin (a CI verifica). Especificação e ameaças em
 
 ## Limitações
 
-- **Experimental e sem release ainda**: falta validar num Windows real
-  (clipboard, ReplaceFileW, junctions, atalhos no Windows
-  Terminal/CMD/PowerShell, instalação sem admin) antes da primeira
-  release. O CI roda testes e build em `windows-latest` e Ubuntu a cada
-  push.
+- **Experimental e sem release ainda**: a CI roda testes e build em
+  `windows-latest` e Ubuntu a cada push, e houve smoke manual no
+  Windows 10 online (abrir/editar/salvar, doctor, admin). Falta o
+  manual completo num Windows real (clipboard entre programas,
+  junctions, atalhos no Windows Terminal/CMD/PowerShell, instalação
+  sem admin) antes da primeira release.
 - Sem LSP/autocomplete, sem painel Git e sem split de tela.
 - Terminal não é painel integrado com PTY: Ctrl+` suspende o Orbe, abre
   o shell e `exit` volta.

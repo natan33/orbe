@@ -143,12 +143,12 @@ func (s *RecoveryStore) Write(originalPath, text string, format Format, opts Rec
 		return "", err
 	}
 	dest := filepath.Join(s.Dir, id+".json")
-	_, statErr := os.Lstat(dest)
+	destInfo, statErr := os.Lstat(dest)
 	exists := statErr == nil
 	if statErr != nil && !os.IsNotExist(statErr) {
 		return "", statErr
 	}
-	if err := atomicWrite(dest, data, 0o600, exists); err != nil {
+	if err := atomicWrite(dest, data, 0o600, writeExpectation{exists: exists, info: destInfo}); err != nil {
 		return "", err
 	}
 	return id, nil

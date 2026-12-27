@@ -2,8 +2,12 @@
 
 Features congeladas nesta revisão. Legenda: **Sim** implementado e testado ·
 **Parcial** implementado sem teste automatizado da UI ou incompleto ·
-**Não** não implementado. Testes de UI rodam em Linux; nada foi executado
-num Windows real ainda.
+**Não** não implementado. Duas evidências distintas, sem confundir:
+**CI Windows** (`windows-latest`: vet, testes automatizados e build a
+cada push — prova o código Windows, não a experiência) e **manual**
+(Browserling Windows 10, 27/12/2026: abrir/editar/salvar `teste.py`,
+`doctor` e `orbe-admin status`; sessão curta, sem clipboard entre
+programas, junctions, instalação nem atalhos dos 3 terminais).
 
 ## Seção 5 — Navegação e atalhos
 
@@ -44,15 +48,15 @@ num Windows real ainda.
 | 7.4 Dispositivos/ADS recusados | Sim | `CheckPath`, testes |
 | 7.4 CanonicalWithin traversal/symlink escape | Sim | testes incl. link pendurado |
 | 7.4 UNC confirmar se não digitado | Sim | abrir via explorer/Ctrl+P/busca confirma UNC e destino fora da raiz |
-| 7.5 Symlink: salvar no destino, revalidar | Sim | `TestSaveSymlinkWritesTarget`, identidade/mudança testados |
+| 7.5 Symlink: salvar no destino, revalidar | Sim | identidade/tamanho/data e pasta-pai resolvida revalidados imediatamente antes da troca; junction/symlink da pasta-pai redirecionado aborta (`TestRevalidateParentJunctionRetarget`, pode pular sem privilégio no Windows) |
 | 7.5 Destino real na aba, confirmar fora do projeto | Parcial | confirma abrir fora da raiz; aba ainda mostra nome do link |
 | 7.5 Hardlink avisar/perguntar | Sim | fileio recusa; UI confirma antes de separar |
 | 7.6 Clipboard explícito, ≤1 MiB | Sim | Windows grava/lê Ctrl+V teto aviso; OSC52 opt-in desligado; recortar só apaga sucesso |
 | 7.6 Leitura só Ctrl+V | Sim | GetClipboardData Windows; sem OSC52 "?" |
 | 7.6 Paste original, exibição neutralizada | Sim | `TestPasteOriginalWarn`; aviso rodapé |
 | 7.7 Escape/bidi/invisível visível | Sim | `safety.Visible` em conteúdo/nomes/erros/paleta; teste com OSC 52 |
-| 7.8 Gravação atômica ReplaceFileW/MoveFileEx | Parcial | implementado; testes de falha em Linux, sem Windows real |
-| 7.8 Falha mantém original, apaga temp, sem fallback direto | Sim | `TestAtomicWriteFailureKeepsOriginal` |
+| 7.8 Gravação atômica ReplaceFileW/MoveFileEx | Parcial | CI Windows roda os testes; manual só salvar comum no Browserling; falha parcial 1176/1177 preserva temporário e mostra caminho (injeção `TestReplacePartialPreservesTemp`), sem falha real provocada |
+| 7.8 Falha mantém original, apaga temp, sem fallback direto | Sim | exceção: 1176/1177 preserva o temporário (pode ser a única cópia do conteúdo novo) e o erro mostra o caminho |
 | 7.9 Recovery atômico, sensível fora, expira 30 d | Sim | store testada (write/list/load/delete/prune/traversal) |
 | 7.9 Ritmo 2 s, comparar/restaurar/descartar | Parcial | UI ao iniciar C/R/D, reusa ID; sem teste UI Windows |
 | 7.9 Apagar ao salvar/descartar | Parcial | apaga ao salvar; descartar aba não apaga |
@@ -74,9 +78,11 @@ num Windows real ainda.
 | Highlight desligado >2 MB, cache | Sim | `syntax.Cache`, aviso no rodapé, testes de limite/cache |
 
 ## Lacunas prioritárias para revisão
-1. Validar tudo num Windows real (clipboard API/OSC 52, ReplaceFileW,
-   junctions, atalhos interceptados pelo Windows Terminal/CMD/PowerShell,
-   instalação sem admin) — CI windows-latest roda vet/testes/build.
+1. Validar manualmente num Windows real o que a CI não prova:
+   clipboard API/OSC 52 entre programas, junctions, atalhos
+   interceptados pelo Windows Terminal/CMD/PowerShell, instalação sem
+   admin, recovery matando o processo. CI (`windows-latest`) já roda
+   vet/testes/build; Browserling cobriu só o smoke manual acima.
 2. Release: workflow por tag `v*` gera exe amd64/arm64 + SHA-256;
    tag `rc` sai como prerelease e `install.ps1 -Version` instala a
    versão indicada; não publicar sem confirmar workflow e teste

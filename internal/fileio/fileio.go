@@ -258,7 +258,7 @@ func (d *Document) saveTo(path, text string, opts Options) error {
 	if exists {
 		perm = info.Mode().Perm()
 	}
-	if err := atomicWrite(resolved, data, perm, exists); err != nil {
+	if err := atomicWrite(resolved, data, perm, writeExpectation{exists: exists, info: info}); err != nil {
 		return err
 	}
 

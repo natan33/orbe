@@ -1,6 +1,7 @@
 # Manual do Orbe
 
-> **Experimental:** o Orbe ainda não foi validado num Windows real.
+> **Experimental:** CI Windows verde e smoke manual no Windows 10
+> online feitos; validação manual completa num Windows real pendente.
 > Não use como único editor de arquivo importante sem cópia de segurança.
 
 Editor de texto para terminal, fácil como o nano no Linux, com abas,
@@ -170,9 +171,11 @@ permissão aparece como `indisponível`. Veja [ADMIN_SPEC.md](../ADMIN_SPEC.md).
   início); digitar/apagar aplica em todas e um Ctrl+Z desfaz a ação
   inteira; setas e Esc voltam a um cursor só. Enter copia a
   indentação da linha (autoindent básico, sem indentar blocos).
-- Ainda não validado em Windows real: clipboard, ReplaceFileW,
-  junctions, atalhos interceptados pelo Windows Terminal/CMD/PowerShell
-  e instalação precisam desse teste.
+- CI (`windows-latest`) prova vet/testes/build; smoke manual no
+  Windows 10 online abriu/editou/salvou e rodou doctor/admin. Ainda
+  falta manual num Windows real: clipboard entre programas, junctions,
+  atalhos interceptados pelo Windows Terminal/CMD/PowerShell e
+  instalação sem admin.
 
 ## Problemas comuns
 
