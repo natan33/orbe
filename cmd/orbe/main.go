@@ -14,37 +14,100 @@ import (
 
 var version = "0.1.0"
 
-func main() {
-	if len(os.Args) > 1 && os.Args[1] == "doctor" {
-		root, _ := os.Getwd()
-		if len(os.Args) > 2 {
-			root = os.Args[2]
+type cliOptions struct {
+	paths   []string
+	lines   []int
+	wait    bool
+	help    bool
+	version bool
+	doctor  bool
+	root    string
+}
+
+// parseArgs aceita as formas que outras ferramentas usam para chamar um
+// editor: --wait/-w (GIT_EDITOR/EDITOR, ex.: `orbe --wait arquivo`),
+// +linha estilo Vim antes do arquivo, arquivo:linha e `--` para nome
+// que começa com hífen. Flag desconhecida é erro, nunca um arquivo
+// chamado "--qualquer-coisa" criado em silêncio.
+func parseArgs(args []string) (cliOptions, error) {
+	var o cliOptions
+	if len(args) > 0 && args[0] == "doctor" {
+		o.doctor = true
+		o.root, _ = os.Getwd()
+		if len(args) > 1 {
+			o.root = args[1]
 		}
-		fmt.Print(doctor.Check(root).Format())
-		return
+		if len(args) > 2 {
+			return o, fmt.Errorf("doctor aceita no máximo uma pasta")
+		}
+		return o, nil
 	}
-	var paths []string
-	var lines []int
-	for _, arg := range os.Args[1:] {
-		switch arg {
-		case "--version", "-v":
-			fmt.Println("orbe", version)
-			return
-		case "--help", "-h":
-			fmt.Println("uso: orbe [arquivo[:linha] ...] | orbe doctor [pasta]\n  Ctrl+P arquivos | F1 paleta | Ctrl+B explorer | Ctrl+` terminal | Ctrl+Q sair")
-			return
+	pendingLine := 0
+	onlyFiles := false
+	for _, arg := range args {
+		if !onlyFiles {
+			switch arg {
+			case "--":
+				onlyFiles = true
+				continue
+			case "--wait", "-w":
+				o.wait = true
+				continue
+			case "--version", "-v":
+				o.version = true
+				continue
+			case "--help", "-h":
+				o.help = true
+				continue
+			}
+			if strings.HasPrefix(arg, "+") && len(arg) > 1 {
+				if n, err := strconv.Atoi(arg[1:]); err == nil && n > 0 {
+					pendingLine = n
+					continue
+				}
+			}
+			if strings.HasPrefix(arg, "-") && arg != "-" {
+				return o, fmt.Errorf("opção desconhecida: %s (use --help)", arg)
+			}
 		}
-		p, line := arg, 0
+		p, line := arg, pendingLine
+		pendingLine = 0
 		if i := strings.LastIndex(arg, ":"); i > 1 {
 			if n, err := strconv.Atoi(arg[i+1:]); err == nil {
 				p, line = arg[:i], n
 			}
 		}
-		paths = append(paths, p)
-		lines = append(lines, line)
+		o.paths = append(o.paths, p)
+		o.lines = append(o.lines, line)
 	}
-	if err := ui.Run(paths, lines); err != nil {
+	return o, nil
+}
+
+const usage = `uso: orbe [--wait] [arquivo[:linha] ...] | orbe doctor [pasta]
+  --wait, -w   espera fechar (Ctrl+Q ou fechar a última aba) e só então
+               retorna; para GIT_EDITOR/EDITOR, ex.:
+                 GIT_EDITOR="orbe --wait"   (Linux/macOS)
+                 $env:GIT_EDITOR = 'orbe --wait'   (PowerShell)
+  +linha       abre o próximo arquivo na linha (ex.: orbe +42 a.py)
+  Ctrl+P arquivos | F1 paleta/ajuda | Ctrl+B explorer | Ctrl+S salvar | Ctrl+Q sair`
+
+func main() {
+	o, err := parseArgs(os.Args[1:])
+	if err != nil {
 		fmt.Fprintln(os.Stderr, "orbe:", safety.Visible(err.Error()))
-		os.Exit(1)
+		os.Exit(2)
+	}
+	switch {
+	case o.doctor:
+		fmt.Print(doctor.Check(o.root).Format())
+	case o.version:
+		fmt.Println("orbe", version)
+	case o.help:
+		fmt.Println(usage)
+	default:
+		if err := ui.RunWithOptions(o.paths, o.lines, ui.Options{Wait: o.wait}); err != nil {
+			fmt.Fprintln(os.Stderr, "orbe:", safety.Visible(err.Error()))
+			os.Exit(1)
+		}
 	}
 }

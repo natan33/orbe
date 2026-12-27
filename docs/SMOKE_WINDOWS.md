@@ -10,12 +10,25 @@ Preparação: use uma pasta descartável (ex.: `C:\Temp\orbe-smoke`) com
 cópias, nunca arquivo importante. Tenha `orbe.exe` e `orbe-admin.exe`
 da mesma build.
 
+Automatizado (também roda na CI Windows x64 e ARM64): `smoke.ps1` na
+raiz do repositório cria fixtures descartáveis — UTF-8, UTF-8 BOM,
+UTF-16 LE/BE, UTF-32 LE, Windows-1252, Shift_JIS e `COMMIT_EDITMSG`,
+em pasta/arquivo com espaços e acentos — roda `--version`, `--help`,
+`doctor` e `orbe-admin status` e confere que nenhum byte muda:
+
+```powershell
+.\smoke.ps1 -Orbe .\dist\orbe.exe -Admin .\dist\orbe-admin.exe
+.\smoke.ps1 -Interactive   # abre cada fixture com --wait; Ctrl+Q fecha
+```
+
 ## 1. Básico nos três terminais
 
 Repita em Windows Terminal, PowerShell 5.1/7 e CMD:
 
 - [ ] `.\orbe.exe --version` e `.\orbe.exe --help` respondem.
 - [ ] `.\orbe.exe teste.py` abre com explorer, abas e rodapé legíveis.
+- [ ] Sem arquivo: primeira tela mostra atalhos; F1 tem "Ajuda: atalhos" primeiro.
+- [ ] `GIT_EDITOR="orbe --wait"`: commit abre, Ctrl+S salva, Ctrl+Q retorna e o git usa a mensagem.
 - [ ] Digitar, Enter (autoindent), Ctrl+S salva, Ctrl+Q sai.
 - [ ] Ctrl+P acha arquivo; F1 abre a paleta; Ctrl+B esconde o explorer.
 - [ ] Mouse: clique posiciona, arraste seleciona, roda rola, clique na

@@ -134,6 +134,8 @@ orbe a.py b.md        uma aba por arquivo
 orbe b.md:42          abre já na linha 42
 orbe --version        mostra a versão
 orbe --help           ajuda rápida
+orbe --wait arquivo   espera fechar (Ctrl+Q) e só então retorna:
+                      ideal como GIT_EDITOR/EDITOR do git
 ```
 
 ## Atalhos
@@ -141,7 +143,7 @@ orbe --help           ajuda rápida
 | Ação | Atalho |
 |---|---|
 | Abrir arquivo (fuzzy, respeita `.gitignore`) | Ctrl+P |
-| Paleta de comandos | F1 (ou `>` dentro do Ctrl+P) |
+| Paleta de comandos | F1 (ou `>` dentro do Ctrl+P); primeiro item é a ajuda de atalhos |
 | Tecla líder (sequências) | Ctrl+K |
 | Explorer mostrar/ocultar | Ctrl+B |
 | Salvar / salvar tudo | Ctrl+S ou F2 / Ctrl+K S |

@@ -118,6 +118,22 @@ func (a *App) drawEditor(exW, w, h int) {
 	selRanges := t.ranges()
 	spanIdx := 0
 	gutter := 6
+	if isWelcomeTab(t) && a.mode == modeEdit {
+		st := tcell.StyleDefault.Foreground(colMuted).Background(colBg)
+		title := tcell.StyleDefault.Foreground(colPink).Background(colBg).Bold(true)
+		for i, line := range welcomeLines() {
+			if i+2 >= h-1 {
+				break
+			}
+			style := st
+			if i == 0 {
+				style = title
+			}
+			put(a.screen, exW+gutter+2, i+2, safety.Visible(line), style, w)
+		}
+		a.screen.ShowCursor(min(exW+gutter, w-1), 1)
+		return
+	}
 	for row := 0; row < viewH; row++ {
 		li := t.Scroll + row
 		if li >= len(lines) {
@@ -205,6 +221,7 @@ func (a *App) drawOverlay(w, h int) {
 		modeConfirmOpen:  "Abrir fora da pasta/UNC? [S]im [Esc] não",
 		modeConfirmSave:  "Confirmar: mudou=[S]obrescrever [R]ecarregar · leitura/hardlink=[S]im · assumido=[C]onfirmar · sem representação=[U]TF-8 · reabrir=[D]escartar edições · Esc cancela",
 		modeDiff:         "Diff versão anterior × atual (↑↓ rola · Esc fecha)",
+		modeHelp:         "Ajuda: atalhos (↑↓ rola · Esc fecha)",
 	}
 	bw := min(70, w-4)
 	bx := (w - bw) / 2
@@ -212,7 +229,7 @@ func (a *App) drawOverlay(w, h int) {
 	st := tcell.StyleDefault.Foreground(colFg).Background(colCur)
 	border := tcell.StyleDefault.Foreground(colPurple).Background(colCur)
 	rows := 3
-	if a.mode == modePalette || a.mode == modeFiles || a.mode == modeRecovery || a.mode == modeSearchResults || a.mode == modeDiff {
+	if a.mode == modePalette || a.mode == modeFiles || a.mode == modeRecovery || a.mode == modeSearchResults || a.mode == modeDiff || a.mode == modeHelp {
 		rows = 3 + min(12, len(a.labels))
 	}
 	for y := by; y < by+rows && y < h-1; y++ {
@@ -221,10 +238,12 @@ func (a *App) drawOverlay(w, h int) {
 		}
 	}
 	put(a.screen, bx+1, by, safety.Visible(titles[a.mode]), border.Bold(true), bx+bw-1)
-	put(a.screen, bx+1, by+1, "> "+safety.Visible(a.input), st.Foreground(colYellow), bx+bw-1)
-	a.screen.ShowCursor(min(bx+3+len([]rune(a.input)), bx+bw-2), by+1)
+	if a.mode != modeHelp {
+		put(a.screen, bx+1, by+1, "> "+safety.Visible(a.input), st.Foreground(colYellow), bx+bw-1)
+		a.screen.ShowCursor(min(bx+3+len([]rune(a.input)), bx+bw-2), by+1)
+	}
 	start := 0
-	if a.mode == modeDiff && a.sel >= 12 {
+	if (a.mode == modeDiff || a.mode == modeHelp) && a.sel >= 12 {
 		start = a.sel - 11
 	}
 	for i, lbl := range a.labels[start:] {

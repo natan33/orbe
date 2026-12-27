@@ -54,6 +54,7 @@ const (
 	modeSearchResults
 	modeConfirmOpen
 	modeDiff
+	modeHelp
 )
 
 type App struct {
@@ -89,6 +90,7 @@ type App struct {
 	elevated  bool
 	keys      map[string]string
 	flow      *flowGuard
+	wait      bool // --wait: fechar a última aba encerra (GIT_EDITOR)
 }
 
 func OpenTab(path string, line int) (*Tab, error) { return openTab(path, line, nil) }
@@ -153,7 +155,16 @@ func reloadTab(t *Tab) (*Tab, error) {
 	return nt, nil
 }
 
-func Run(paths []string, lines []int) error {
+// Options controla a sessão. Wait (--wait) é o modo GIT_EDITOR/EDITOR:
+// o processo só retorna quando o usuário fecha tudo (Ctrl+Q ou fechar
+// a última aba), para quem chamou ler o arquivo já salvo.
+type Options struct {
+	Wait bool
+}
+
+func Run(paths []string, lines []int) error { return RunWithOptions(paths, lines, Options{}) }
+
+func RunWithOptions(paths []string, lines []int, opts Options) error {
 	ed := &Editor{}
 	root, _ := os.Getwd()
 	for i, p := range paths {
@@ -188,7 +199,7 @@ func Run(paths []string, lines []int) error {
 	if flow != nil {
 		defer flow.Restore()
 	}
-	a := &App{ed: ed, explorer: NewExplorer(root), screen: scr, root: root, lastEdit: time.Now(), cfg: config.Load(), elevated: processElevated(), flow: flow}
+	a := &App{ed: ed, explorer: NewExplorer(root), screen: scr, root: root, lastEdit: time.Now(), cfg: config.Load(), elevated: processElevated(), flow: flow, wait: opts.Wait}
 	if flowErr != nil {
 		ed.Msg = "Ctrl+S pode ser consumido pelo terminal; F2 salva"
 	}
@@ -207,7 +218,9 @@ func Run(paths []string, lines []int) error {
 		a.recovery, _ = fileio.NewRecoveryStore(dir)
 		if a.recovery != nil {
 			_, _ = a.recovery.Prune(time.Now())
-			if list, _ := a.recovery.List(); len(list) > 0 {
+			// No --wait quem chamou (git) espera o arquivo, não um
+			// prompt de recuperação de outra sessão: não bloquear.
+			if list, _ := a.recovery.List(); len(list) > 0 && !a.wait {
 				a.recList = list
 				a.mode = modeRecovery
 				a.refreshRecoveryLabels()
@@ -534,6 +547,7 @@ func (a *App) saveAll() {
 
 func extraCommands() []command.Command {
 	cmds := []command.Command{
+		{ID: "app.help", Title: "Ajuda: atalhos"},
 		{ID: "file.saveAll", Title: "Salvar tudo", Shortcut: "Ctrl+K S"},
 		{ID: "view.explorer", Title: "Mostrar/ocultar explorer", Shortcut: "Ctrl+B"},
 		{ID: "terminal.open", Title: "Terminal: abrir PowerShell", Shortcut: "Ctrl+`"},
@@ -680,6 +694,15 @@ func (a *App) refreshItems() {
 		return
 	}
 	defs := append(command.Definitions(), extraCommands()...)
+	// Ajuda primeiro na paleta vazia: quem abriu F1 sem saber o que
+	// procurar vê os atalhos antes de qualquer comando.
+	for i, d := range defs {
+		if d.ID == "app.help" && i > 0 {
+			copy(defs[1:i+1], defs[:i])
+			defs[0] = d
+			break
+		}
+	}
 	var cands []fuzzy.Candidate
 	byTitle := map[string]command.Command{}
 	for _, d := range defs {
@@ -712,6 +735,8 @@ func (a *App) exec(id string) {
 		a.openPalette(true)
 	case "palette.commands":
 		a.openPalette(false)
+	case "app.help":
+		a.showHelp()
 	case "file.save":
 		a.save(t)
 	case "file.saveAll":
@@ -845,6 +870,20 @@ func (a *App) moveLine(down bool) {
 	_ = t.Buf.Replace(0, len(s), strings.Join(lines, "\n"))
 	t.Cursor = t.offset(other, col)
 }
+
+// afterClose: sem abas, o editor normal abre uma vazia; no --wait
+// encerra e devolve o controle a quem chamou (git lê o arquivo salvo).
+func (a *App) afterClose() {
+	if len(a.ed.Tabs) > 0 {
+		return
+	}
+	if a.wait {
+		a.quit = true
+		return
+	}
+	a.ed.Add(NewTab())
+}
+
 func (a *App) closeTab(i int) {
 	if a.ed.Tabs[i].Dirty() {
 		a.ed.Active = i
@@ -852,10 +891,17 @@ func (a *App) closeTab(i int) {
 		return
 	}
 	a.ed.Close(i)
-	if len(a.ed.Tabs) == 0 {
-		a.ed.Add(NewTab())
-	}
+	a.afterClose()
 }
+func (a *App) anyDirty() bool {
+	for _, t := range a.ed.Tabs {
+		if t.Dirty() {
+			return true
+		}
+	}
+	return false
+}
+
 func (a *App) quitAsk() {
 	for _, t := range a.ed.Tabs {
 		if t.Dirty() {
@@ -1134,9 +1180,9 @@ func (a *App) keyOverlay(e *tcell.EventKey) {
 		a.keyRecovery(e)
 		return
 	}
-	if a.mode == modeDiff {
+	if a.mode == modeDiff || a.mode == modeHelp {
 		switch e.Key() {
-		case tcell.KeyEsc, tcell.KeyEnter:
+		case tcell.KeyEsc, tcell.KeyEnter, tcell.KeyF1:
 			a.mode = modeEdit
 		case tcell.KeyUp:
 			if a.sel > 0 {
@@ -1165,23 +1211,28 @@ func (a *App) keyOverlay(e *tcell.EventKey) {
 	case modeConfirmClose, modeConfirmQuit:
 		switch e.Rune() {
 		case 's', 'S':
-			a.save(a.ed.Cur())
-			if a.mode == modeConfirmClose {
-				a.ed.Close(a.ed.Active)
-				if len(a.ed.Tabs) == 0 {
-					a.ed.Add(NewTab())
+			closing := a.mode == modeConfirmClose
+			a.mode = modeEdit
+			if closing {
+				a.save(a.ed.Cur())
+				// Só fecha se salvou mesmo: confirmação pendente
+				// (mudou no disco, somente leitura) ou erro mantém
+				// a aba aberta, em especial no --wait do git.
+				if a.mode == modeEdit && !a.ed.Cur().Dirty() {
+					a.ed.Close(a.ed.Active)
+					a.afterClose()
 				}
 			} else {
-				a.quit = true
+				a.saveAll()
+				if a.mode == modeEdit && !a.anyDirty() {
+					a.quit = true
+				}
 			}
-			a.mode = modeEdit
 		case 'd', 'D':
 			if a.mode == modeConfirmClose {
 				a.discardRecovery(a.ed.Cur())
 				a.ed.Close(a.ed.Active)
-				if len(a.ed.Tabs) == 0 {
-					a.ed.Add(NewTab())
-				}
+				a.afterClose()
 			} else {
 				for _, t := range a.ed.Tabs {
 					if t.Dirty() {

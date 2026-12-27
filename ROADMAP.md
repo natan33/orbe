@@ -64,6 +64,42 @@ confirmação antes de qualquer ação destrutiva.
   encoding; recarga/diff/recovery/busca no mesmo encoding; saída de
   `doctor`/`orbe-admin` só ASCII (sem caixinhas no console Windows).
 
+## Meta: melhor que o Vim — para quem, medido como
+
+"Melhor que o Vim" não é ter mais comandos que o Vim (modal, macros,
+plugins, 30 anos de ecossistema: nisso o Vim ganha e continuará
+ganhando). A meta do Orbe é ganhar do Vim, do micro e do Microsoft
+Edit **para o desenvolvedor Windows em PC fraco, com ou sem agente de
+IA**, nestes critérios mensuráveis:
+
+| Critério | Vim | micro | Microsoft Edit | Orbe (meta) |
+|---|---|---|---|---|
+| Aprender sem manual | Não (modal) | Sim | Sim (menus) | Sim: atalhos na 1ª tela, ajuda 1º item do F1 |
+| Atalhos VS Code (Ctrl+S/P/D/F) | Não | Parcial | Parcial | Sim, remapeáveis |
+| Explorer + fuzzy de arquivos | Plugin | Não (tree é plugin) | Picker | Sim, Ctrl+B/Ctrl+P com `.gitignore` e recentes |
+| Revisar o que agente mudou | Plugin | Diff gutter (git) | Não | Diff anterior×atual + voltar sem gravar, sem precisar de git |
+| Encoding sem danificar | Bom | Bom | Básico | Roundtrip conferido; dúvida = somente leitura; reabrir/converter |
+| Arquivo sensível protegido | Não | Não | Não | Fora de busca/índice/recovery, aviso no rodapé |
+| Editor do git (`--wait`) | Sim | Sim | Não documentado | Sim: Ctrl+Q/fechar última aba retorna após salvar |
+| Windows 10 e ARM64 | Sim | Sim | Win11 (in-box); ARM64 na release | Win10/11 x64+ARM64, CI nos dois |
+| Plugins/macros/LSP | Sim | Lua | Não | Não, de propósito: segurança e leveza |
+| Split de tela | Sim | Sim | Não | Ainda não (próximo candidato) |
+| Regex substituir com prévia | Sim | Sim | Sim | Ainda não (próximo) |
+| Tamanho/RAM | Pequeno | Médio | ~250 KB | ~7 MB, ~11 MB RAM medidos; reduzir é meta, não promessa |
+
+Feito nesta fase: `--wait`/`-w` para `GIT_EDITOR`/`EDITOR` (Ctrl+Q ou
+fechar a última aba retorna; salvar que pede confirmação não fecha a
+aba), `+linha`, ajuda de atalhos como primeiro item do F1 e na
+primeira tela da aba vazia, `smoke.ps1` com fixtures de
+encoding/espaços/acentos rodando na CI Windows x64 e ARM64
+(`windows-11-arm`).
+
+Metas seguintes para fechar as lacunas da tabela, nesta ordem:
+regex com pré-visualização, abas homônimas/roláveis, highlight só do
+viewport (arquivo grande), split simples (só se não pesar), duplo/
+triplo clique, word wrap. Plugins, LSP e modo Vim continuam fora:
+são o que faz o Vim ser o Vim, e o Orbe ganha justamente sem eles.
+
 ## Próximo (ordem sugerida)
 
 1. **Teste manual em Windows real** do que a CI não prova (clipboard

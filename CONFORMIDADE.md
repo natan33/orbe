@@ -3,7 +3,8 @@
 Features congeladas nesta revisão. Legenda: **Sim** implementado e testado ·
 **Parcial** implementado sem teste automatizado da UI ou incompleto ·
 **Não** não implementado. Duas evidências distintas, sem confundir:
-**CI Windows** (`windows-latest`: vet, testes automatizados e build a
+**CI Windows** (`windows-latest` + `windows-11-arm`: vet, testes,
+build e `smoke.ps1` com fixtures de encoding/espaços/acentos a
 cada push — prova o código Windows, não a experiência) e **manual**
 (Browserling Windows 10, 27/12/2026: abrir/editar/salvar `teste.py`,
 `doctor` e `orbe-admin status`; sessão curta, sem clipboard entre
@@ -14,7 +15,8 @@ programas, junctions, instalação nem atalhos dos 3 terminais).
 | Item | Estado | Evidência / lacuna |
 |---|---|---|
 | Catálogo de comandos/atalhos da tabela | Sim | `command.Definitions`, `TestDefinitionsTabelaDaSpec` |
-| Ctrl+P fuzzy arquivos, `>` paleta, F1 | Parcial | UI sem teste automatizado; índice síncrono a cada tecla, teto 5000 |
+| Ctrl+P fuzzy arquivos, `>` paleta, F1 | Parcial | índice síncrono a cada tecla, teto 5000; ajuda é o 1º item da paleta e a aba vazia mostra atalhos, com teste |
+| `--wait`/`-w` GIT_EDITOR, `+linha`, flag desconhecida | Sim | parse e fechar última aba/salvar-e-sair testados; retorno ao git real é manual |
 | Fuzzy subsequência, bônus, sem acento, recentes | Sim | pacote `fuzzy` + recentes no Ctrl+P (config do usuário, sem sensíveis), testes |
 | Indexação 2º plano, cancelável, `.gitignore` | Parcial | `.gitignore` simples (negacão, `**`, aninhado) no Ctrl+P/busca, testes; índice síncrono, teto 5000 |
 | Paleta mostra atalho, setas/Enter/Esc | Parcial | UI; Esc devolve foco |

@@ -14,6 +14,15 @@ Bloco de Notas do Windows 11 e atalhos familiares do VS Code.
 - `orbe a.py b.md` abre uma aba por arquivo.
 - `orbe arq:42` abre na linha 42.
 - `orbe --version`, `orbe --help`.
+- `orbe --wait arquivo` (ou `-w`): modo `GIT_EDITOR`/`EDITOR` — o
+  processo só retorna quando o usuário fecha tudo (Ctrl+Q ou fechar a
+  última aba), depois de salvar; quem chamou lê o arquivo já gravado.
+  Não bloqueia com prompt de recuperação de outra sessão. Fechar aba
+  suja salvando só fecha se salvou mesmo (confirmação pendente mantém
+  a aba aberta).
+- `orbe +42 arquivo` abre na linha 42 (estilo Vim); `--` separa nomes
+  que começam com hífen; flag desconhecida é erro (código 2), nunca
+  arquivo criado em silêncio.
 - `orbe doctor [pasta]`: localiza Python/Node/Go/Git no PATH sem
   executar programa algum; avisa PATH problemático e ferramenta
   resolvida dentro do projeto. Somente leitura.
@@ -34,6 +43,7 @@ Referência: fluidez do OpenCode, atalhos do VS Code. Tudo funciona só com tecl
 |---|---|
 | Abrir arquivo (fuzzy) | Ctrl+P |
 | Paleta de comandos | F1, ou `>` dentro do Ctrl+P |
+| Ajuda: atalhos | F1, primeiro item da paleta (Esc fecha) |
 | Tecla líder (sequências) | Ctrl+K |
 | Salvar | Ctrl+S (ou F2) |
 | Nova aba / fechar aba | Ctrl+N / Ctrl+W |

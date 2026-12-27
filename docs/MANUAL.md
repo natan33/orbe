@@ -24,6 +24,7 @@ PATH do usuário. Abra um terminal novo e rode:
 ```powershell
 orbe arquivo.py
 orbe a.py b.md:42
+orbe +42 a.py
 orbe --version
 ```
 
@@ -52,7 +53,7 @@ não há instalador Linux pronto.
 | Ação | Atalho |
 |---|---|
 | Abrir arquivo (fuzzy, respeita `.gitignore`) | Ctrl+P (`>` vira paleta) |
-| Paleta de comandos | F1 |
+| Paleta de comandos / ajuda de atalhos | F1 (primeiro item: "Ajuda: atalhos") |
 | Buscar texto nos arquivos do projeto | paleta: "Buscar nos arquivos" |
 | Explorer mostrar/ocultar | Ctrl+B |
 | Salvar / salvar tudo | Ctrl+S ou F2 / Ctrl+K S |
@@ -73,6 +74,28 @@ não há instalador Linux pronto.
 
 Mouse: clique posiciona, arraste seleciona, roda rola, clique na aba
 troca, `×`/botão do meio fecha.
+
+Abrir sem arquivo mostra os atalhos essenciais na primeira tela;
+digitar some com eles. F1 abre a paleta com "Ajuda: atalhos" primeiro.
+
+## Como editor do git (`--wait`)
+
+```powershell
+$env:GIT_EDITOR = 'orbe --wait'   # PowerShell
+git config --global core.editor "orbe --wait"
+```
+
+```bash
+export GIT_EDITOR="orbe --wait"   # Linux/macOS
+export EDITOR="orbe --wait"
+```
+
+O processo só retorna quando você fecha tudo (Ctrl+Q ou fechar a
+última aba), depois de salvar com Ctrl+S — o git lê a mensagem já
+gravada. Aba suja pede salvar/descartar antes de sair; se o salvar
+precisar de confirmação (arquivo mudou no disco, somente leitura), a
+aba continua aberta até resolver. Sem prompt de recuperação de outra
+sessão no caminho do commit.
 
 ## Configuração e atalhos remapeáveis
 
