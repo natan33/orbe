@@ -200,8 +200,15 @@ func TestSaveWithoutEditDoesNotRewrite(t *testing.T) {
 	if err := os.WriteFile(path, data, 0o644); err != nil {
 		t.Fatal(err)
 	}
-	old := time.Now().Add(-time.Hour)
+	// Truncar: o Windows guarda mtime com resolução de 100ns, então
+	// comparar com o instante exato de time.Now() falharia lá mesmo
+	// sem regravar. O que importa é o mtime não mudar no Save.
+	old := time.Now().Add(-time.Hour).Truncate(time.Second)
 	if err := os.Chtimes(path, old, old); err != nil {
+		t.Fatal(err)
+	}
+	before, err := os.Stat(path)
+	if err != nil {
 		t.Fatal(err)
 	}
 	doc, err := Load(path)
@@ -212,8 +219,8 @@ func TestSaveWithoutEditDoesNotRewrite(t *testing.T) {
 		t.Fatal(err)
 	}
 	info, _ := os.Stat(path)
-	if !info.ModTime().Equal(old) {
-		t.Errorf("mtime = %v, want intacto %v (sem edição não regravar)", info.ModTime(), old)
+	if !info.ModTime().Equal(before.ModTime()) {
+		t.Errorf("mtime = %v, want intacto %v (sem edição não regravar)", info.ModTime(), before.ModTime())
 	}
 }
 
