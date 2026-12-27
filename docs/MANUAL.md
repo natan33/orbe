@@ -135,10 +135,13 @@ nunca é lida: pasta aberta é sempre restrita (Workspace Trust por omissão).
 - Ctrl+P mostra os arquivos recentes no topo (prefixo `↺`, até 20,
   guardados na configuração do usuário; sensíveis nunca entram).
 - Arquivos sensíveis (`.env`, chaves etc.): aviso no rodapé, sem cópia
-  de recuperação, fora da busca nos arquivos.
+  de recuperação, fora da busca nos arquivos e do índice do Ctrl+P.
+- Aberto por symlink/junction, o rodapé mostra `link → destino` (é no
+  destino que o salvar grava). Rodando como administrador, o rodapé
+  avisa "processo elevado" — o Orbe nunca pede elevação.
 - Recuperação: edições não salvas são guardadas fora do projeto e, ao
   reabrir, você pode comparar, restaurar (sem sobrescrever o original)
-  ou descartar.
+  ou descartar. Fechar a aba suja descartando apaga a cópia.
 - Highlight desligado acima de 2 MB (aviso no rodapé).
 - Nenhum texto externo vai ao terminal sem neutralizar escapes/bidi;
   colar insere o original e só neutraliza a exibição.

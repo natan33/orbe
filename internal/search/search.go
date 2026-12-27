@@ -110,6 +110,8 @@ func (ig *ignore) ignored(rel string, isDir bool) bool {
 const maxFiles = 5000
 
 // ListFiles devolve caminhos relativos (slash) não ignorados.
+// Sensíveis ficam fora do índice (Ctrl+P não lista nome de segredo,
+// SPEC 7.3); abrir pelo caminho digitado continua possível.
 func ListFiles(root string) []string {
 	var out []string
 	var walk func(dir, rel string, ig *ignore)
@@ -133,11 +135,11 @@ func ListFiles(root string) []string {
 				childRel = rel + "/" + name
 			}
 			if e.IsDir() {
-				if name == ".git" || name == "node_modules" || local.ignored(childRel, true) {
+				if name == ".git" || name == "node_modules" || safety.IsSensitive(childRel) || local.ignored(childRel, true) {
 					continue
 				}
 				walk(filepath.Join(dir, name), childRel, local)
-			} else if e.Type().IsRegular() && !local.ignored(childRel, false) {
+			} else if e.Type().IsRegular() && !safety.IsSensitive(childRel) && !local.ignored(childRel, false) {
 				out = append(out, childRel)
 				if len(out) >= maxFiles {
 					return

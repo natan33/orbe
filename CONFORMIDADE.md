@@ -37,19 +37,19 @@ programas, junctions, instalação nem atalhos dos 3 terminais).
 
 | Item | Estado | Evidência / lacuna |
 |---|---|---|
-| 7.1 Sem elevação, aviso se elevado | Não | não pede elevação; não detecta/avisa elevado |
+| 7.1 Sem elevação, aviso se elevado | Parcial | não pede elevação; Windows lê o token (UAC) e o rodapé avisa "processo elevado", teste do aviso; falta confirmar elevado num Windows real |
 | 7.1 Sem rede/telemetria/update | Sim | nenhum código de rede no app |
 | 7.1 Sem plugins/hooks/macros | Sim | terminal só por Ctrl+` explícito |
 | 7.1 Somente leitura sem alterar ACL | Sim | fileio recusa sem `AllowReadOnly`; UI confirma antes |
 | 7.2 Workspace Trust | Parcial | restrito por omissão, config de projeto nunca lida; "Confiar nesta pasta" grava `trustedFolders` na config do usuário, teste |
 | 7.3 Sensíveis: padrões | Sim | `safety.IsSensitive`, `TestIsSensitive` |
 | 7.3 Aviso rodapé, sem recovery | Sim | UI avisa e pula; store recusa sem opt-in (testado) |
-| 7.3 Conteúdo fora de logs/erros/índice | Parcial | erros sem conteúdo; fuzzy indexa só nomes (inclui nome sensível) |
+| 7.3 Conteúdo fora de logs/erros/índice | Sim | erros sem conteúdo; `ListFiles` filtra sensíveis do índice fuzzy/busca, teste |
 | 7.4 Dispositivos/ADS recusados | Sim | `CheckPath`, testes |
 | 7.4 CanonicalWithin traversal/symlink escape | Sim | testes incl. link pendurado |
 | 7.4 UNC confirmar se não digitado | Sim | abrir via explorer/Ctrl+P/busca confirma UNC e destino fora da raiz |
 | 7.5 Symlink: salvar no destino, revalidar | Sim | identidade/tamanho/data e pasta-pai resolvida revalidados imediatamente antes da troca; junction/symlink da pasta-pai redirecionado aborta (`TestRevalidateParentJunctionRetarget`, pode pular sem privilégio no Windows) |
-| 7.5 Destino real na aba, confirmar fora do projeto | Parcial | confirma abrir fora da raiz; aba ainda mostra nome do link |
+| 7.5 Destino real na aba, confirmar fora do projeto | Sim | confirma abrir fora da raiz; rodapé mostra `link → destino`, teste |
 | 7.5 Hardlink avisar/perguntar | Sim | fileio recusa; UI confirma antes de separar |
 | 7.6 Clipboard explícito, ≤1 MiB | Sim | Windows grava/lê Ctrl+V teto aviso; OSC52 opt-in desligado; recortar só apaga sucesso |
 | 7.6 Leitura só Ctrl+V | Sim | GetClipboardData Windows; sem OSC52 "?" |
@@ -59,7 +59,7 @@ programas, junctions, instalação nem atalhos dos 3 terminais).
 | 7.8 Falha mantém original, apaga temp, sem fallback direto | Sim | exceção: 1176/1177 preserva o temporário (pode ser a única cópia do conteúdo novo) e o erro mostra o caminho |
 | 7.9 Recovery atômico, sensível fora, expira 30 d | Sim | store testada (write/list/load/delete/prune/traversal) |
 | 7.9 Ritmo 2 s, comparar/restaurar/descartar | Parcial | UI ao iniciar C/R/D, reusa ID; sem teste UI Windows |
-| 7.9 Apagar ao salvar/descartar | Parcial | apaga ao salvar; descartar aba não apaga |
+| 7.9 Apagar ao salvar/descartar | Sim | apaga ao salvar e ao descartar aba suja/sair descartando, teste |
 
 ## Seção 8 — Arquivos
 
@@ -93,3 +93,8 @@ programas, junctions, instalação nem atalhos dos 3 terminais).
    autoindent básico no Enter feitos com teste; busca nos arquivos
    sem regex (regex com prévia é o próximo passo, ver ROADMAP.md);
    split/Git/PTY/LSP/Vim/plugins/IA/MCP/macros adiados.
+
+Cobertura medida em 27/12/2026 (Linux, `go test -cover`):
+`internal/fileio` 85,9%, `internal/clipboard` 81,8%,
+`internal/safety` 86,0%. Checklist manual em
+[docs/SMOKE_WINDOWS.md](docs/SMOKE_WINDOWS.md).

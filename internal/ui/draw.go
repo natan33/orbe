@@ -2,6 +2,8 @@ package ui
 
 import (
 	"fmt"
+	"path/filepath"
+	"runtime"
 	"strings"
 
 	"github.com/gdamore/tcell/v2"
@@ -179,18 +181,7 @@ func (a *App) drawEditor(exW, w, h int) {
 func (a *App) drawStatus(exW, w, h int) {
 	t := a.ed.Cur()
 	line, col := t.LineCol()
-	left := safety.Visible(a.ed.Msg)
-	if t.Sensitive {
-		left = "⚠ arquivo sensível  " + left
-	}
-	if t.ExtChanged {
-		left = "⚠ mudou fora  " + left
-	}
-	if t.Doc != nil && t.Doc.Format.RoundTripMismatch {
-		left = "⚠ encoding somente leitura (roundtrip) — F1 reabrir/converter  " + left
-	} else if t.Doc != nil && t.Doc.Format.AssumedWindows1252 {
-		left = "⚠ Windows-1252 assumido (confirmar ao salvar)  " + left
-	}
+	left := a.statusWarnings(t)
 	right := fmt.Sprintf("Ln %d, Col %d  %s  %s  %s ", line+1, col+1, t.Lang, t.Encoding, t.EOL)
 	if syntax.Disabled(t.Buf.Len()) {
 		right = "sem highlight (>2 MB)  " + right
@@ -250,4 +241,48 @@ func (a *App) drawOverlay(w, h int) {
 		}
 		put(a.screen, bx+1, y, safety.Visible(lbl), style, bx+bw-1)
 	}
+}
+
+// symlinkTarget devolve o destino real quando a aba foi aberta por
+// link (symlink/junction, inclusive pasta-pai ligada); "" se não.
+func symlinkTarget(t *Tab) string {
+	if t == nil || t.Doc == nil || t.Doc.ResolvedPath == "" || t.Path == "" {
+		return ""
+	}
+	opened, resolved := filepath.Clean(t.Path), filepath.Clean(t.Doc.ResolvedPath)
+	same := opened == resolved
+	if runtime.GOOS == "windows" {
+		same = strings.EqualFold(opened, resolved)
+	}
+	if !t.Doc.IsSymlink && same {
+		return ""
+	}
+	if same {
+		return ""
+	}
+	return resolved
+}
+
+// statusWarnings monta os avisos do rodapé (elevado, sensível, destino
+// do link, mudança externa, encoding) antes da mensagem.
+func (a *App) statusWarnings(t *Tab) string {
+	left := safety.Visible(a.ed.Msg)
+	if t.Doc != nil && t.Doc.Format.RoundTripMismatch {
+		left = "⚠ encoding somente leitura (roundtrip) — F1 reabrir/converter  " + left
+	} else if t.Doc != nil && t.Doc.Format.AssumedWindows1252 {
+		left = "⚠ Windows-1252 assumido (confirmar ao salvar)  " + left
+	}
+	if t.ExtChanged {
+		left = "⚠ mudou fora  " + left
+	}
+	if target := symlinkTarget(t); target != "" {
+		left = "link → " + safety.Visible(target) + "  " + left
+	}
+	if t.Sensitive {
+		left = "⚠ arquivo sensível  " + left
+	}
+	if a.elevated {
+		left = "⚠ processo elevado (admin)  " + left
+	}
+	return left
 }

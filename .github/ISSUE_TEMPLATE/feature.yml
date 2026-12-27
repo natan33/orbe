@@ -1,0 +1,17 @@
+name: Sugestão
+description: Melhoria ou recurso novo
+title: "[sugestão] "
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problema
+    attributes:
+      label: Qual problema isso resolve?
+      description: O Orbe é um editor leve, não uma IDE. Conte o uso real antes da solução.
+    validations:
+      required: true
+  - type: textarea
+    id: proposta
+    attributes:
+      label: Proposta
+      description: Como você imagina que funcionaria, incluindo atalho/comando se houver.

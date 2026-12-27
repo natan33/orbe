@@ -13,7 +13,7 @@ familiares, salva e sai — sem abrir uma IDE pesada para uma edição rápida.
 
 ![Orbe editando de verdade: explorer Ctrl+B, abas e mouse, Ctrl+P, paleta F1, busca no projeto, multicursor Ctrl+D, duplicar e comentar linha, salvar Ctrl+S](docs/orbe.gif)
 
-[Captura em PNG](docs/orbe.png) · [Manual completo](docs/MANUAL.md)
+[Captura em PNG](docs/orbe.png) · [Manual completo](docs/MANUAL.md) · [Smoke no Windows](docs/SMOKE_WINDOWS.md) · [Contribuir](CONTRIBUTING.md)
 
 > **Experimental:** CI roda testes/build em Windows a cada push e um
 > smoke manual no Windows 10 online abriu/editou/salvou, mas clipboard
@@ -64,7 +64,10 @@ familiares, salva e sai — sem abrir uma IDE pesada para uma edição rápida.
   (a aba fica não salva até você decidir).
 - **Recuperação**: edições não salvas são guardadas fora do projeto e, ao
   reabrir, você pode comparar, restaurar (sem sobrescrever o original)
-  ou descartar.
+  ou descartar. Descartar a aba suja apaga a cópia. Arquivo sensível
+  não entra no Ctrl+P nem na busca; aberto por link, o rodapé mostra
+  `link → destino`; rodando como administrador, o rodapé avisa
+  processo elevado.
 - **Atalhos remapeáveis** e configuração do usuário em JSON — nunca
   configuração vinda do projeto aberto.
 
@@ -265,6 +268,8 @@ admin (a CI verifica). Especificação e ameaças em
 
 - [Manual do usuário](docs/MANUAL.md) — instalar, atalhos, configuração,
   encodings, recuperação, limitações e problemas comuns.
+- [Smoke no Windows](docs/SMOKE_WINDOWS.md) — checklist manual para
+  validar num Windows real antes de release.
 - [Benchmarks](docs/BENCHMARKS.md) — startup/memória, arquivo grande,
   busca e o gargalo do highlight, com números medidos no Linux.
 - [SPEC.md](SPEC.md) — especificação do editor (interface, atalhos,

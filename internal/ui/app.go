@@ -86,6 +86,7 @@ type App struct {
 	pendPath  string
 	pendLine  int
 	pendEnc   fileio.Encoding
+	elevated  bool
 	keys      map[string]string
 }
 
@@ -178,7 +179,7 @@ func Run(paths []string, lines []int) error {
 	defer scr.Fini()
 	scr.EnableMouse()
 	scr.EnablePaste()
-	a := &App{ed: ed, explorer: NewExplorer(root), screen: scr, root: root, lastEdit: time.Now(), cfg: config.Load()}
+	a := &App{ed: ed, explorer: NewExplorer(root), screen: scr, root: root, lastEdit: time.Now(), cfg: config.Load(), elevated: processElevated()}
 	a.keys = remappedKeys(a.cfg.Keybindings)
 	for _, t := range ed.Tabs {
 		a.recordRecent(t)
@@ -394,6 +395,17 @@ func (a *App) maybeRecovery() {
 	}
 	a.lastEdit = time.Now()
 }
+
+// discardRecovery apaga a cópia de recuperação da aba: descartar a
+// edição (fechar aba suja / sair descartando) não pode deixar a cópia
+// para reaparecer na próxima abertura (SPEC 7.9).
+func (a *App) discardRecovery(t *Tab) {
+	if a.recovery != nil && t != nil && t.RecoveryID != "" {
+		_ = a.recovery.Delete(t.RecoveryID)
+		t.RecoveryID = ""
+	}
+}
+
 func (a *App) save(t *Tab) { a.saveOpts(t, fileio.Options{}) }
 func (a *App) saveOpts(t *Tab, opts fileio.Options) {
 	if t.Path == "" {
@@ -1146,11 +1158,17 @@ func (a *App) keyOverlay(e *tcell.EventKey) {
 			a.mode = modeEdit
 		case 'd', 'D':
 			if a.mode == modeConfirmClose {
+				a.discardRecovery(a.ed.Cur())
 				a.ed.Close(a.ed.Active)
 				if len(a.ed.Tabs) == 0 {
 					a.ed.Add(NewTab())
 				}
 			} else {
+				for _, t := range a.ed.Tabs {
+					if t.Dirty() {
+						a.discardRecovery(t)
+					}
+				}
 				a.quit = true
 			}
 			a.mode = modeEdit

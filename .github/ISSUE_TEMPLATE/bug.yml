@@ -1,0 +1,29 @@
+name: Bug
+description: Algo quebrou ou se comportou errado
+title: "[bug] "
+labels: [bug]
+body:
+  - type: textarea
+    id: o-que
+    attributes:
+      label: O que aconteceu?
+      description: O que você fez, o que esperava e o que aconteceu. Nunca cole conteúdo de arquivo sensível (.env, chaves).
+    validations:
+      required: true
+  - type: input
+    id: versao
+    attributes:
+      label: Versão do Orbe (orbe --version) e do Windows
+      placeholder: "orbe 0.1.0 / Windows 11 23H2"
+    validations:
+      required: true
+  - type: input
+    id: terminal
+    attributes:
+      label: Terminal
+      placeholder: "Windows Terminal / PowerShell 7 / CMD"
+  - type: textarea
+    id: reproduzir
+    attributes:
+      label: Como reproduzir
+      description: Passos mínimos, de preferência com arquivo descartável.

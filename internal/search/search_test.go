@@ -21,12 +21,15 @@ func TestGitignoreESearch(t *testing.T) {
 	write(t, filepath.Join(root, "important.log"), "Orbe importante\n")
 	write(t, filepath.Join(root, "build", "b.py"), "Orbe build\n")
 	write(t, filepath.Join(root, ".env"), "SEGREDO=Orbe\n")
+	write(t, filepath.Join(root, "chave.pem"), "SEGREDO\n")
+	write(t, filepath.Join(root, ".ssh", "id_rsa"), "SEGREDO\n")
 	files := ListFiles(root)
 	seen := map[string]bool{}
 	for _, f := range files {
 		seen[f] = true
 	}
-	if !seen["a.py"] || seen["x.log"] || seen["build/b.py"] || !seen["important.log"] {
+	if !seen["a.py"] || seen["x.log"] || seen["build/b.py"] || !seen["important.log"] ||
+		seen[".env"] || seen["chave.pem"] || seen[".ssh/id_rsa"] {
 		t.Fatalf("gitignore: %v", files)
 	}
 	res := Search(root, "orbe", 10)
