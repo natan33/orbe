@@ -8,6 +8,7 @@ import (
 	"runtime"
 	"strings"
 	"syscall"
+	"time"
 
 	"orbe/internal/safety"
 )
@@ -20,6 +21,14 @@ var (
 	// beforeReplace é gancho de injeção de falha: roda com o temporário
 	// fechado, imediatamente antes da revalidação e da troca.
 	beforeReplace = func() {}
+	// replaceSleep/replaceJitter são ganchos de teste do retry abaixo.
+	replaceSleep  = time.Sleep
+	replaceJitter = func(max time.Duration) time.Duration {
+		if max <= 0 {
+			return 0
+		}
+		return time.Duration(time.Now().UnixNano() % int64(max))
+	}
 )
 
 // ReplacePartialError é a falha parcial do ReplaceFileW (1176/1177): o
@@ -44,6 +53,81 @@ func partialReplaceCode(err error) (uintptr, bool) {
 		return uintptr(errno), true
 	}
 	return 0, false
+}
+
+// Códigos Win32 transitórios na troca: antivírus/indexador segurando o
+// temporário ou o destino por instantes (sharing/lock) ou negando acesso
+// durante a varredura. Só esses ganham retry; o resto falha na hora.
+func retryableReplaceError(err error) bool {
+	var errno syscall.Errno
+	if !errors.As(err, &errno) {
+		return false
+	}
+	switch errno {
+	case 5, 32, 33: // ERROR_ACCESS_DENIED, ERROR_SHARING_VIOLATION, ERROR_LOCK_VIOLATION
+		return true
+	}
+	return false
+}
+
+// destAppearedError: arquivo novo cujo destino apareceu entre a
+// revalidação e o MoveFileEx (ERROR_FILE_EXISTS/ERROR_ALREADY_EXISTS).
+// Nunca cai para ReplaceFileW aqui: sobrescreveria o arquivo de outra
+// pessoa; vira ErrChangedOnDisk para a interface perguntar.
+func destAppearedError(err error) bool {
+	var errno syscall.Errno
+	return errors.As(err, &errno) && (errno == 80 || errno == 183)
+}
+
+// replaceWithRetry tenta a troca com backoff curto e jitter (25→200 ms,
+// 5 tentativas no total, ~0,5 s no pior caso) só nos erros transitórios
+// acima. Antes de cada nova tentativa revalida o destino: se ele mudou
+// durante a espera, aborta em vez de sobrescrever a mudança.
+func replaceWithRetry(tmpName, dest string, expect writeExpectation) error {
+	delay := 25 * time.Millisecond
+	for attempt := 0; ; attempt++ {
+		err := replaceFile(tmpName, dest, expect.exists)
+		if err == nil {
+			return nil
+		}
+		if _, partial := partialReplaceCode(err); partial {
+			return err
+		}
+		if !expect.exists && destAppearedError(err) {
+			return fmt.Errorf("%w: destino apareceu durante a gravacao", ErrChangedOnDisk)
+		}
+		if attempt >= 4 || !retryableReplaceError(err) {
+			return err
+		}
+		replaceSleep(delay + replaceJitter(delay/2))
+		delay *= 2
+		if err := revalidateBeforeReplace(dest, expect); err != nil {
+			return err
+		}
+	}
+}
+
+// windowsExtendedPath devolve a forma \\?\ do caminho absoluto quando ele
+// se aproxima do MAX_PATH (260), para as chamadas Win32 diretas
+// (ReplaceFileW/MoveFileEx/Get/SetFileAttributes) não falharem em caminho
+// longo. UNC vira \\?\UNC\servidor\pasta. Caminho curto ou relativo volta
+// como veio (relativo não aceita o prefixo; quem chama absolutiza antes).
+func windowsExtendedPath(path string) string {
+	if len([]rune(path)) < 240 {
+		return path
+	}
+	p := strings.ReplaceAll(path, "/", `\`)
+	if strings.HasPrefix(p, `\\?\`) {
+		return p
+	}
+	if strings.HasPrefix(p, `\\`) {
+		return `\\?\UNC\` + p[2:]
+	}
+	if len(p) >= 3 && p[1] == ':' && p[2] == '\\' &&
+		(('a' <= p[0] && p[0] <= 'z') || ('A' <= p[0] && p[0] <= 'Z')) {
+		return `\\?\` + p
+	}
+	return path
 }
 
 // writeExpectation é o estado observado no início da gravação, revalidado
@@ -120,7 +204,7 @@ func atomicWrite(dest string, data []byte, perm os.FileMode, expect writeExpecta
 	if err := revalidateBeforeReplace(dest, expect); err != nil {
 		return err
 	}
-	if err := replaceFile(tmpName, dest, expect.exists); err != nil {
+	if err := replaceWithRetry(tmpName, dest, expect); err != nil {
 		if code, partial := partialReplaceCode(err); partial {
 			done = true // preservar: pode ser a única cópia do conteúdo novo
 			return &ReplacePartialError{Code: code, TempPath: tmpName, DestPath: dest, Err: err}

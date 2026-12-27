@@ -144,7 +144,7 @@ orbe --help           ajuda rápida
 | Paleta de comandos | F1 (ou `>` dentro do Ctrl+P) |
 | Tecla líder (sequências) | Ctrl+K |
 | Explorer mostrar/ocultar | Ctrl+B |
-| Salvar / salvar tudo | Ctrl+S / Ctrl+K S |
+| Salvar / salvar tudo | Ctrl+S ou F2 / Ctrl+K S |
 | Nova aba / fechar aba | Ctrl+N / Ctrl+W |
 | Aba anterior / próxima | Ctrl+PgUp / Ctrl+PgDn |
 | Ir para a aba 1–9 | Alt+1..9 |
@@ -161,7 +161,7 @@ orbe --help           ajuda rápida
 | Duplicar linha | Shift+Alt+↓ |
 | Mover linha para cima/baixo | Alt+↑/↓ |
 | Terminal (suspende o Orbe, abre o shell) | Ctrl+` |
-| Sair | Ctrl+Q |
+| Sair | Ctrl+Q ou Ctrl+K Q |
 
 Tudo funciona só com teclado, e os atalhos são **remapeáveis** na
 configuração do usuário (`keybindings`), caso o seu terminal intercepte

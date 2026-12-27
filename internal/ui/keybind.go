@@ -95,3 +95,29 @@ func eventKeySpec(e *tcell.EventKey) string {
 	}
 	return strings.Join(append(out, key), "+")
 }
+
+// leaderCommand: sequências Ctrl+K. S/Q aqui são a saída quando o
+// terminal/SSH consome Ctrl+S/Ctrl+Q como XON/XOFF (controle de fluxo)
+// antes de chegar ao Orbe.
+func leaderCommand(r rune) (string, bool) {
+	switch r {
+	case 't', 'T':
+		return "tab.list", true
+	case 'r', 'R':
+		return "tab.reopenClosed", true
+	case 's', 'S':
+		return "file.saveAll", true
+	case 'q', 'Q':
+		return "app.quit", true
+	}
+	return "", false
+}
+
+// fallbackKeyCommand: F2 salva sem depender de Ctrl+S (XOFF). Sair sem
+// Ctrl+Q (XON): Ctrl+K Q ou paleta F1.
+func fallbackKeyCommand(e *tcell.EventKey) (string, bool) {
+	if e.Key() == tcell.KeyF2 {
+		return "file.save", true
+	}
+	return "", false
+}

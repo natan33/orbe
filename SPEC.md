@@ -35,7 +35,7 @@ Referência: fluidez do OpenCode, atalhos do VS Code. Tudo funciona só com tecl
 | Abrir arquivo (fuzzy) | Ctrl+P |
 | Paleta de comandos | F1, ou `>` dentro do Ctrl+P |
 | Tecla líder (sequências) | Ctrl+K |
-| Salvar | Ctrl+S |
+| Salvar | Ctrl+S (ou F2) |
 | Nova aba / fechar aba | Ctrl+N / Ctrl+W |
 | Aba anterior / próxima | Ctrl+PgUp / Ctrl+PgDn |
 | Ir para aba | Alt+1..9 |
@@ -46,12 +46,16 @@ Referência: fluidez do OpenCode, atalhos do VS Code. Tudo funciona só com tecl
 | Ir para linha | Ctrl+G |
 | Mover por palavra | Ctrl+setas (+Shift seleciona) |
 | Comentar linha | Ctrl+/ |
-| Sair | Ctrl+Q |
+| Sair | Ctrl+Q (ou Ctrl+K Q) |
 
 Diferença intencional do OpenCode: lá Ctrl+P abre a paleta; aqui abre arquivos,
 como no VS Code. Atalhos são remapeáveis e testados nos três ambientes, pois o
 terminal pode interceptar alguns. Depois de Ctrl+K, o rodapé lista as opções;
-Esc ou 2 s cancelam.
+Esc ou 2 s cancelam. Ctrl+S/Ctrl+Q são XOFF/XON: terminal ou SSH com
+controle de fluxo ligado pode consumi-los antes do Orbe (a tela congela
+até o Ctrl+Q). Alternativas sem eles: F2 salva, Ctrl+K S salva tudo,
+Ctrl+K Q sai e F1 abre a paleta; ou desligue o fluxo (`stty -ixon` no
+Unix/SSH) e remapeie em `keybindings`.
 
 ### 5.1 Paleta e fuzzy
 - Mesma caixa para comandos e arquivos; mostra o atalho de cada comando.
@@ -146,7 +150,16 @@ confiáveis. Abrir um arquivo nunca executa nada.
 
 ### 7.8 Gravação atômica
 - Temporário de nome aleatório, criação exclusiva, mesma pasta; escrever,
-  flush, substituir com `ReplaceFileW` (arquivo novo: `MoveFileEx`).
+  flush, substituir com `ReplaceFileW` (arquivo novo: `MoveFileEx` sem
+  substituir existente; se o destino sumiu na troca, `ReplaceFileW` cai
+  para `MoveFileEx`, e se um arquivo novo apareceu no lugar, aborta como
+  mudança externa em vez de sobrescrever).
+- Erro transitório de sharing/lock/acesso negado (antivírus/indexador
+  segurando o arquivo): retry curto com backoff e jitter (5 tentativas,
+  ~0,5 s), revalidando o destino antes de cada nova tentativa.
+- Caminho longo no Windows: chamadas Win32 usam o prefixo `\\?\`
+  (UNC: `\\?\UNC\`) para passar do MAX_PATH; espaços e acentos são
+  caminho comum, testados.
 - Em falha, manter o original e o buffer, apagar o temporário quando seguro e
   informar. Nunca cair para sobrescrita direta sem confirmação.
 

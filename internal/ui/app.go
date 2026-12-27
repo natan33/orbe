@@ -902,15 +902,8 @@ func (a *App) key(e *tcell.EventKey) {
 	if a.leader {
 		a.leader = false
 		if time.Since(a.leaderAt) < 2*time.Second {
-			switch e.Rune() {
-			case 't', 'T':
-				a.exec("tab.list")
-				return
-			case 'r', 'R':
-				a.exec("tab.reopenClosed")
-				return
-			case 's', 'S':
-				a.exec("file.saveAll")
+			if id, ok := leaderCommand(e.Rune()); ok {
+				a.exec(id)
 				return
 			}
 		}
@@ -994,10 +987,16 @@ func (a *App) key(e *tcell.EventKey) {
 		return
 	case tcell.KeyCtrlK:
 		a.leader, a.leaderAt = true, time.Now()
-		a.ed.Msg = "Ctrl+K: T abas · R reabrir · S salvar tudo · Esc cancela"
+		a.ed.Msg = "Ctrl+K: T abas · R reabrir · S salvar tudo · Q sair · Esc cancela"
 		return
 	case tcell.KeyF1:
 		a.exec("palette.commands")
+		return
+	case tcell.KeyF2:
+		// Salvar sem Ctrl+S, para terminal/SSH com XON/XOFF ligado.
+		if id, ok := fallbackKeyCommand(e); ok {
+			a.exec(id)
+		}
 		return
 	case tcell.KeyCtrlUnderscore: // Ctrl+/ em muitos terminais
 		a.exec("edit.toggleLineComment")

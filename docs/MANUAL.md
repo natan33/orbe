@@ -55,7 +55,7 @@ não há instalador Linux pronto.
 | Paleta de comandos | F1 |
 | Buscar texto nos arquivos do projeto | paleta: "Buscar nos arquivos" |
 | Explorer mostrar/ocultar | Ctrl+B |
-| Salvar / salvar tudo | Ctrl+S / Ctrl+K S |
+| Salvar / salvar tudo | Ctrl+S ou F2 / Ctrl+K S |
 | Nova aba / fechar aba | Ctrl+N / Ctrl+W |
 | Aba anterior/seguinte, ir para aba | Ctrl+PgUp/PgDn, Alt+1..9 |
 | Lista de abas / reabrir fechada | Ctrl+K T / Ctrl+K R |
@@ -69,7 +69,7 @@ não há instalador Linux pronto.
 | Comentar linha | Ctrl+/ |
 | Duplicar linha / mover linha | Shift+Alt+↓ / Alt+↑↓ |
 | Terminal (suspende o Orbe, abre o shell) | Ctrl+` |
-| Sair | Ctrl+Q |
+| Sair | Ctrl+Q ou Ctrl+K Q |
 
 Mouse: clique posiciona, arraste seleciona, roda rola, clique na aba
 troca, `×`/botão do meio fecha.
@@ -123,6 +123,9 @@ nunca é lida: pasta aberta é sempre restrita (Workspace Trust por omissão).
   salvar como UTF-8; nunca substitui em silêncio.
 - Gravação atômica: falha não deixa arquivo pela metade. Somente
   leitura, hardlink e mudança externa pedem confirmação antes de gravar.
+  Antivírus segurando o arquivo por instantes (sharing/acesso negado)
+  ganha algumas tentativas curtas antes de desistir; caminho com
+  espaços, acentos e caminho longo (>260) no Windows são suportados.
 - Arquivo mudado por outro programa/agente de IA enquanto aberto: o
   Orbe avisa. Sem edição sua, recarrega sozinho; com edição sua, mantém
   o seu texto e pergunta na hora de salvar (sobrescrever ou recarregar).
@@ -185,7 +188,10 @@ permissão aparece como `indisponível`. Veja [ADMIN_SPEC.md](../ADMIN_SPEC.md).
 - **`orbe` não é reconhecido:** abra um terminal novo (PATH do usuário
   só vale para processos novos) ou rode o caminho completo do `.exe`.
 - **Atalho não funciona:** o Windows Terminal pode interceptar; confira
-  nas configurações dele ou remapeie em `keybindings`.
+  nas configurações dele ou remapeie em `keybindings`. Se Ctrl+S
+  congela a tela (XON/XOFF do terminal/SSH: Ctrl+S pausa, Ctrl+Q
+  retoma), use F2 para salvar e Ctrl+K Q para sair, ou desligue o
+  controle de fluxo (`stty -ixon` no Unix/SSH).
 - **Ícones estranhos:** são glyphs de texto; sem fonte Nerd Font podem
   aparecer como caixas. O editor continua utilizável.
 - **Arquivo mudou no disco:** escolha sobrescrever só se tiver certeza;

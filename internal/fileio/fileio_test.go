@@ -9,6 +9,7 @@ import (
 	"strings"
 	"syscall"
 	"testing"
+	"time"
 )
 
 type sample struct {
@@ -604,5 +605,196 @@ func TestRevalidateParentJunctionRetarget(t *testing.T) {
 		if data, _ := os.ReadFile(filepath.Join(d, "arq.txt")); string(data) != "original\n" {
 			t.Errorf("%s tocado: %q", d, data)
 		}
+	}
+}
+
+func TestReplaceRetrySharingViolation(t *testing.T) {
+	for _, code := range []syscall.Errno{5, 32, 33} {
+		dir := t.TempDir()
+		path := filepath.Join(dir, "arq.txt")
+		os.WriteFile(path, []byte("original\n"), 0o644)
+		origReplace, origSleep, origJitter := replaceFile, replaceSleep, replaceJitter
+		attempts := 0
+		var sleeps []time.Duration
+		replaceSleep = func(d time.Duration) { sleeps = append(sleeps, d) }
+		replaceJitter = func(max time.Duration) time.Duration { return max }
+		replaceFile = func(temp, dest string, exists bool) error {
+			attempts++
+			if attempts < 3 {
+				return code
+			}
+			return origReplace(temp, dest, exists)
+		}
+		err := AtomicWriteFile(path, []byte("novo\n"))
+		replaceFile, replaceSleep, replaceJitter = origReplace, origSleep, origJitter
+		if err != nil || attempts != 3 {
+			t.Fatalf("erro %d: err=%v tentativas=%d", code, err, attempts)
+		}
+		if len(sleeps) != 2 || sleeps[1] <= sleeps[0] {
+			t.Errorf("erro %d: backoff sem crescer: %v", code, sleeps)
+		}
+		if data, _ := os.ReadFile(path); string(data) != "novo\n" {
+			t.Errorf("erro %d: destino = %q", code, data)
+		}
+	}
+}
+
+func TestReplaceRetryExhaustedAndNonRetryable(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "arq.txt")
+	os.WriteFile(path, []byte("original\n"), 0o644)
+	origReplace, origSleep := replaceFile, replaceSleep
+	defer func() { replaceFile, replaceSleep = origReplace, origSleep }()
+	replaceSleep = func(time.Duration) {}
+	attempts := 0
+	replaceFile = func(temp, dest string, exists bool) error { attempts++; return syscall.Errno(32) }
+	if err := AtomicWriteFile(path, []byte("novo\n")); err == nil || attempts != 5 {
+		t.Fatalf("esgotado: err=%v tentativas=%d, want 5", err, attempts)
+	}
+	attempts = 0
+	replaceFile = func(temp, dest string, exists bool) error { attempts++; return syscall.Errno(13) }
+	if err := AtomicWriteFile(path, []byte("novo\n")); err == nil || attempts != 1 {
+		t.Fatalf("nao-transitorio: err=%v tentativas=%d, want 1", err, attempts)
+	}
+	if data, _ := os.ReadFile(path); string(data) != "original\n" {
+		t.Errorf("original tocado: %q", data)
+	}
+}
+
+func TestReplaceRetryRevalidates(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "arq.txt")
+	os.WriteFile(path, []byte("original\n"), 0o644)
+	origReplace, origSleep := replaceFile, replaceSleep
+	defer func() { replaceFile, replaceSleep = origReplace, origSleep }()
+	replaceSleep = func(time.Duration) {
+		os.WriteFile(path, []byte("mudou durante a espera, maior\n"), 0o644)
+	}
+	replaceFile = func(temp, dest string, exists bool) error { return syscall.Errno(32) }
+	err := AtomicWriteFile(path, []byte("novo\n"))
+	if !errors.Is(err, ErrChangedOnDisk) {
+		t.Fatalf("err = %v, want ErrChangedOnDisk", err)
+	}
+	if data, _ := os.ReadFile(path); string(data) != "mudou durante a espera, maior\n" {
+		t.Errorf("mudanca externa sobrescrita: %q", data)
+	}
+}
+
+func TestNewFileDestAppearedNoOverwrite(t *testing.T) {
+	for _, code := range []syscall.Errno{80, 183} {
+		dir := t.TempDir()
+		path := filepath.Join(dir, "novo.txt")
+		orig := replaceFile
+		replaceFile = func(temp, dest string, exists bool) error {
+			if exists {
+				t.Errorf("arquivo novo chamado com exists=true")
+			}
+			os.WriteFile(dest, []byte("de outra pessoa\n"), 0o644)
+			return code
+		}
+		err := AtomicWriteFile(path, []byte("meu\n"))
+		replaceFile = orig
+		if !errors.Is(err, ErrChangedOnDisk) {
+			t.Fatalf("erro %d: %v, want ErrChangedOnDisk", code, err)
+		}
+		if data, _ := os.ReadFile(path); string(data) != "de outra pessoa\n" {
+			t.Errorf("erro %d: destino = %q", code, data)
+		}
+	}
+}
+
+func TestWindowsExtendedPath(t *testing.T) {
+	long := strings.Repeat("pasta-com-nome-longo\\", 12) + "arq.txt"
+	if got := windowsExtendedPath(`C:\curto\arq.txt`); got != `C:\curto\arq.txt` {
+		t.Errorf("curto alterado: %q", got)
+	}
+	if got := windowsExtendedPath(`C:\` + long); !strings.HasPrefix(got, `\\?\C:\`) {
+		t.Errorf("drive longo sem prefixo: %q", got)
+	}
+	if got := windowsExtendedPath(`\\servidor\pasta\` + long); !strings.HasPrefix(got, `\\?\UNC\servidor\pasta\`) {
+		t.Errorf("UNC longo sem prefixo: %q", got)
+	}
+	already := `\\?\C:\` + long
+	if got := windowsExtendedPath(already); got != already {
+		t.Errorf("prefixo duplicado: %q", got)
+	}
+	if got := windowsExtendedPath(long); got != long {
+		t.Errorf("relativo longo alterado: %q", got)
+	}
+}
+
+func TestSaveSymlinkAndJunctionPreserveLink(t *testing.T) {
+	base := t.TempDir()
+	realDir := filepath.Join(base, "real")
+	os.MkdirAll(realDir, 0o755)
+	target := filepath.Join(realDir, "arq.txt")
+	os.WriteFile(target, []byte("original\n"), 0o644)
+	fileLink := filepath.Join(base, "link-arq.txt")
+	if err := os.Symlink(target, fileLink); err != nil {
+		t.Skipf("sem privilegio para symlink/junction: %v", err)
+	}
+	d, err := Load(fileLink)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := d.Save("editado\n", Options{}); err != nil {
+		t.Fatal(err)
+	}
+	if info, err := os.Lstat(fileLink); err != nil || info.Mode()&os.ModeSymlink == 0 {
+		t.Errorf("link de arquivo quebrado: %v %v", info, err)
+	}
+	if data, _ := os.ReadFile(target); string(data) != "editado\n" {
+		t.Errorf("destino = %q", data)
+	}
+	dirLink := filepath.Join(base, "link-pasta")
+	if err := os.Symlink(realDir, dirLink); err != nil {
+		t.Skipf("sem privilegio para junction: %v", err)
+	}
+	if err := AtomicWriteFile(filepath.Join(dirLink, "arq.txt"), []byte("via junction\n")); err != nil {
+		t.Fatal(err)
+	}
+	if info, err := os.Lstat(dirLink); err != nil || info.Mode()&os.ModeSymlink == 0 {
+		t.Errorf("junction quebrada: %v %v", info, err)
+	}
+	if data, _ := os.ReadFile(target); string(data) != "via junction\n" {
+		t.Errorf("destino via junction = %q", data)
+	}
+}
+
+func TestSaveSpacesAccentsLongPath(t *testing.T) {
+	base := t.TempDir()
+	dir := filepath.Join(base, "pasta com espaços e ação")
+	// Caminho total > 300 caracteres, componentes curtos.
+	for len(dir) < 300 {
+		dir = filepath.Join(dir, "subpasta-çãõ-com-nome-bem-longo")
+	}
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Skipf("sistema recusou caminho longo: %v", err)
+	}
+	path := filepath.Join(dir, "arquivo com espaços e acentos.txt")
+	if err := os.WriteFile(path, []byte("olá\n"), 0o644); err != nil {
+		t.Skipf("sistema recusou caminho longo: %v", err)
+	}
+	d, err := Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := d.Save("olá, ação!\n", Options{}); err != nil {
+		t.Fatal(err)
+	}
+	if data, _ := os.ReadFile(path); string(data) != "olá, ação!\n" {
+		t.Errorf("conteudo = %q", data)
+	}
+	// Arquivo novo no mesmo caminho longo (fallback MoveFileEx no Windows).
+	novo := filepath.Join(dir, "novo arquivo.txt")
+	doc, err := NewDocument(novo, Format{Encoding: EncodingUTF8, LineEnding: LineEndingLF})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := doc.Save("novo\n", Options{}); err != nil {
+		t.Fatal(err)
+	}
+	if data, _ := os.ReadFile(novo); string(data) != "novo\n" {
+		t.Errorf("novo = %q", data)
 	}
 }

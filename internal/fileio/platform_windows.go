@@ -5,6 +5,7 @@ package fileio
 import (
 	"errors"
 	"os"
+	"path/filepath"
 	"syscall"
 	"unsafe"
 )
@@ -31,25 +32,42 @@ const (
 // atributos e ACL do arquivo original; para arquivo novo, MoveFileEx sem
 // MOVEFILE_REPLACE_EXISTING falha se o destino apareceu no meio do caminho,
 // em vez de sobrescrever o arquivo de outra pessoa.
+// win32Path absolutiza caminho longo e aplica o prefixo \\?\ para as
+// chamadas diretas ao kernel32 passarem do MAX_PATH.
+func win32Path(path string) string {
+	if len([]rune(path)) >= 240 && !filepath.IsAbs(path) {
+		if abs, err := filepath.Abs(path); err == nil {
+			path = abs
+		}
+	}
+	return windowsExtendedPath(path)
+}
+
+func moveFileEx(tempPtr, destPtr *uint16) error {
+	r, _, callErr := procMoveFileExW.Call(
+		uintptr(unsafe.Pointer(tempPtr)),
+		uintptr(unsafe.Pointer(destPtr)),
+		uintptr(moveFileWriteThrough),
+	)
+	if r == 0 {
+		return callError(callErr)
+	}
+	return nil
+}
+
 func platformReplace(temp, dest string, exists bool) error {
-	tempPtr, err := syscall.UTF16PtrFromString(temp)
+	tempPtr, err := syscall.UTF16PtrFromString(win32Path(temp))
 	if err != nil {
 		return err
 	}
-	destPtr, err := syscall.UTF16PtrFromString(dest)
+	destPtr, err := syscall.UTF16PtrFromString(win32Path(dest))
 	if err != nil {
 		return err
 	}
 	if !exists {
-		r, _, callErr := procMoveFileExW.Call(
-			uintptr(unsafe.Pointer(tempPtr)),
-			uintptr(unsafe.Pointer(destPtr)),
-			uintptr(moveFileWriteThrough),
-		)
-		if r == 0 {
-			return callError(callErr)
-		}
-		return nil
+		// Arquivo novo: ReplaceFileW exige destino existente, então o
+		// caminho é MoveFileEx sem REPLACE_EXISTING (ver acima).
+		return moveFileEx(tempPtr, destPtr)
 	}
 
 	// ReplaceFileW não substitui arquivo somente leitura. Document.Save só
@@ -70,11 +88,29 @@ func platformReplace(temp, dest string, exists bool) error {
 		uintptr(replaceFileWriteThrough),
 		0, 0,
 	)
-	if readOnly {
-		setFileAttributes(destPtr, attrs) // melhor esforço, nos dois desfechos
-	}
 	if r == 0 {
-		return callError(callErr)
+		err := callError(callErr)
+		// Fallback arquivo novo: o destino sumiu entre a revalidação e a
+		// troca (ReplaceFileW: ERROR_FILE_NOT_FOUND). MoveFileEx sem
+		// REPLACE_EXISTING cria o arquivo; se outro apareceu no lugar,
+		// ele falha e o erro sobe (vira ErrChangedOnDisk no chamador).
+		var errno syscall.Errno
+		if errors.As(err, &errno) && errno == 2 {
+			if moveErr := moveFileEx(tempPtr, destPtr); moveErr != nil {
+				return moveErr
+			}
+			if readOnly {
+				setFileAttributes(destPtr, attrs)
+			}
+			return nil
+		}
+		if readOnly {
+			setFileAttributes(destPtr, attrs) // restaura no original intacto
+		}
+		return err
+	}
+	if readOnly {
+		setFileAttributes(destPtr, attrs) // reaplica no arquivo novo
 	}
 	return nil
 }
