@@ -14,14 +14,14 @@ jobs:
           go-version-file: go.mod
       - run: go vet ./...
       - run: go test ./...
-      - name: Build Windows amd64/arm64 + SHA-256
+      - name: Build Windows amd64/arm64 + ZIP + SHA-256
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force dist | Out-Null
           $env:GOOS='windows'; $env:CGO_ENABLED='0'
           $env:GOARCH='amd64'; go build -trimpath -ldflags "-s -w -X main.version=$env:GITHUB_REF_NAME" -o dist/orbe-windows-amd64.exe ./cmd/orbe
           $env:GOARCH='arm64'; go build -trimpath -ldflags "-s -w -X main.version=$env:GITHUB_REF_NAME" -o dist/orbe-windows-arm64.exe ./cmd/orbe
-          foreach ($f in Get-ChildItem dist/*.exe) {
+          Compress-Archive -Path dist/orbe-windows-amd64.exe -DestinationPath dist/orbe-windows-amd64.zip -Force; Compress-Archive -Path dist/orbe-windows-arm64.exe -DestinationPath dist/orbe-windows-arm64.zip -Force; foreach ($f in Get-ChildItem dist/* -Include *.exe, *.zip) {
             $h=(Get-FileHash $f.FullName -Algorithm SHA256).Hash.ToLower()
             "$h  $($f.Name)" | Set-Content -NoNewline "$($f.FullName).sha256"
           }
@@ -30,7 +30,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          $args = @('release','create',$env:GITHUB_REF_NAME,'dist/orbe-windows-amd64.exe','dist/orbe-windows-amd64.exe.sha256','dist/orbe-windows-arm64.exe','dist/orbe-windows-arm64.exe.sha256','install.ps1','--title',"Orbe $env:GITHUB_REF_NAME",'--generate-notes')
+          $args = @('release','create',$env:GITHUB_REF_NAME,'dist/orbe-windows-amd64.exe','dist/orbe-windows-amd64.exe.sha256','dist/orbe-windows-arm64.exe','dist/orbe-windows-arm64.exe.sha256','dist/orbe-windows-amd64.zip','dist/orbe-windows-amd64.zip.sha256','dist/orbe-windows-arm64.zip','dist/orbe-windows-arm64.zip.sha256','install.ps1','--title',"Orbe $env:GITHUB_REF_NAME",'--generate-notes')
           # tag rc (ex.: v0.1.0-rc.1) sai como prerelease: nao vira "latest"
           if ($env:GITHUB_REF_NAME -match '-rc(\.|$)') { $args += '--prerelease' }
           gh @args
