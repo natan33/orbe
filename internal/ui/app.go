@@ -1327,7 +1327,7 @@ func (a *App) keyOverlay(e *tcell.EventKey) {
 		if a.sel < len(a.items)-1 {
 			a.sel++
 		}
-	case tcell.KeyBackspace2:
+	case tcell.KeyBackspace, tcell.KeyBackspace2: // o Backspace chega como ^H (0x08) ou DEL (0x7f), conforme o terminal
 		if a.input != "" {
 			_, sz := utf8.DecodeLastRuneInString(a.input)
 			a.input = a.input[:len(a.input)-sz]
